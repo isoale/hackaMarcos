@@ -196,9 +196,10 @@ export function App() {
     setAccess(a);
   };
 
-  if (!deployment || !provider) return <Setup missingProvider={!provider} />;
+  // The landing always renders; it shows live figures when it can.
   if (!route.startsWith("#/app"))
     return <Landing provider={provider} deployment={deployment} />;
+  if (!deployment || !provider) return <Setup missingProvider={!provider} />;
   if (!access) return <Enter onEnter={enter} />;
   return (
     <ErrorBoundary>
@@ -504,6 +505,40 @@ export class ErrorBoundary extends Component<
 }
 
 function Setup({ missingProvider }: { missingProvider: boolean }) {
+  // On the published site this is a visitor, not a developer.
+  if (import.meta.env.PROD)
+    return (
+      <div className="enter-wrap light">
+        <main className="enter">
+          <div className="enter-top">
+            <a href="#top" className="link">
+              ← Caudal
+            </a>
+            <NetBadge />
+          </div>
+          <h1>La app se habilita pronto</h1>
+          <p className="lead">
+            Estamos publicando el contrato de Caudal en{" "}
+            {NETWORK === "preprod" ? "Cardano Preprod" : NETWORK}, la red de
+            prueba pública. Apenas esté listo, desde acá vas a poder conectar tu
+            wallet, crear pagos que fluyen por segundo y cobrarlos.
+          </p>
+          <div className="row">
+            <a className="btn-primary btn-a" href="#top">
+              Ver cómo funciona
+            </a>
+            <a
+              className="btn-ghost btn-a"
+              href="https://github.com/isoale/hackaMarcos"
+              target="_blank"
+              rel="noreferrer"
+            >
+              Ver el código
+            </a>
+          </div>
+        </main>
+      </div>
+    );
   return (
     <main className="setup">
       <Brand />

@@ -26,14 +26,22 @@ import {
 
 export type NetworkName = "devnet" | "preprod";
 
+// A local devnet only works through the Vite dev server's proxy, so a
+// production build (Vercel) defaults to preprod unless told otherwise.
 export const NETWORK: NetworkName =
-  import.meta.env.VITE_CARDANO_NETWORK === "preprod" ? "preprod" : "devnet";
+  import.meta.env.VITE_CARDANO_NETWORK === "preprod" ||
+  (import.meta.env.PROD && import.meta.env.VITE_CARDANO_NETWORK !== "devnet")
+    ? "preprod"
+    : "devnet";
 
 // deployments/<network>.json, written by `just -f off-chain/Justfile settings-init`.
-const deploymentFiles = import.meta.glob<CaudalDeployment>("../../deployments/*.json", {
-  eager: true,
-  import: "default",
-});
+const deploymentFiles = import.meta.glob<CaudalDeployment>(
+  "../../deployments/*.json",
+  {
+    eager: true,
+    import: "default",
+  },
+);
 
 export function loadDeployment(): CaudalDeployment | null {
   const entry = Object.entries(deploymentFiles).find(([path]) =>
@@ -53,18 +61,23 @@ export function createProvider(): Provider {
     );
   }
   const projectId = import.meta.env.VITE_BLOCKFROST_PROJECT_ID;
-  if (!projectId) throw new Error("Set VITE_BLOCKFROST_PROJECT_ID in frontend/.env.local");
+  if (!projectId)
+    throw new Error("Set VITE_BLOCKFROST_PROJECT_ID in frontend/.env.local");
   return new BlockfrostProvider(projectId);
 }
 
 /** Same derivation as off-chain/src/node.ts `resolveNetwork`. */
-export async function resolveNetwork(provider: Provider): Promise<NetworkInput> {
+export async function resolveNetwork(
+  provider: Provider,
+): Promise<NetworkInput> {
   if (NETWORK !== "devnet") return NETWORK;
   const block = await provider.get("blocks/latest");
   const slot = Number(block?.slot);
   const time = Number(block?.time);
   if (!Number.isFinite(slot) || !Number.isFinite(time)) {
-    throw new Error("The devnet returned no latest block. Is `just dev` running?");
+    throw new Error(
+      "The devnet returned no latest block. Is `just dev` running?",
+    );
   }
   return customNetwork({
     name: "devnet",
@@ -87,7 +100,8 @@ export type DemoRole = "employer" | "worker" | "admin";
 const memoryKeys = new Map<DemoRole, string[]>();
 // Older versions kept demo phrases in localStorage: wipe those copies.
 try {
-  for (const r of ["employer", "worker", "admin"]) localStorage.removeItem(`caudal.devnet.${r}`);
+  for (const r of ["employer", "worker", "admin"])
+    localStorage.removeItem(`caudal.devnet.${r}`);
 } catch {
   // storage unavailable: nothing to wipe
 }
@@ -97,7 +111,8 @@ export function demoMnemonic(role: DemoRole): string[] | null {
 }
 
 export function setDemoMnemonic(role: DemoRole, words: string[]) {
-  if (NETWORK !== "devnet") throw new Error("Las billeteras demo solo existen en el devnet local.");
+  if (NETWORK !== "devnet")
+    throw new Error("Las billeteras demo solo existen en el devnet local.");
   memoryKeys.set(role, words);
 }
 
@@ -109,7 +124,8 @@ export function setDemoMnemonic(role: DemoRole, words: string[]) {
  * derived: it is imported from off-chain/.env.local).
  */
 export function ensureDemoMnemonic(role: DemoRole): string[] {
-  if (NETWORK !== "devnet") throw new Error("Las billeteras demo solo existen en el devnet local.");
+  if (NETWORK !== "devnet")
+    throw new Error("Las billeteras demo solo existen en el devnet local.");
   const deployment = loadDeployment();
   if (NETWORK === "devnet" && deployment && role !== "admin") {
     // Fixed seed: the same wallets survive a redeploy or a devnet reset.
@@ -127,7 +143,10 @@ export function ensureDemoMnemonic(role: DemoRole): string[] {
   return words;
 }
 
-export async function demoWallet(provider: Provider, words: string[]): Promise<MeshWallet> {
+export async function demoWallet(
+  provider: Provider,
+  words: string[],
+): Promise<MeshWallet> {
   const wallet = new MeshWallet({
     networkId: 0,
     fetcher: provider,
@@ -149,7 +168,8 @@ export function availableCip30() {
 /** A bech32 Shelley address on the app's network, with a payment key. */
 export function isValidAddress(address: string): boolean {
   const a = address.trim();
-  const prefix = NETWORK === "devnet" || NETWORK === "preprod" ? "addr_test1" : "addr1";
+  const prefix =
+    NETWORK === "devnet" || NETWORK === "preprod" ? "addr_test1" : "addr1";
   if (!a.startsWith(prefix)) return false;
   try {
     return deserializeAddress(a).pubKeyHash.length === 56;
@@ -173,7 +193,9 @@ export function loadContacts(): Contact[] {
 
 export function saveContact(contact: Contact): Contact[] {
   const list = loadContacts().filter(
-    (c) => c.name.toLowerCase() !== contact.name.toLowerCase() && c.address !== contact.address,
+    (c) =>
+      c.name.toLowerCase() !== contact.name.toLowerCase() &&
+      c.address !== contact.address,
   );
   list.push(contact);
   localStorage.setItem(CONTACTS_KEY, JSON.stringify(list));
@@ -192,18 +214,28 @@ export function removeContact(address: string): Contact[] {
 // data becomes public. This demo keeps them in the browser; a product would
 // keep them in the employer's backend.
 
-export type StreamMeta = { worker?: string; concept?: string; company?: string };
+export type StreamMeta = {
+  worker?: string;
+  concept?: string;
+  company?: string;
+};
 const META_KEY = `caudal.${NETWORK}.streamMeta`;
 
 export function loadStreamMeta(): Record<string, StreamMeta> {
   try {
-    return JSON.parse(localStorage.getItem(META_KEY) ?? "{}") as Record<string, StreamMeta>;
+    return JSON.parse(localStorage.getItem(META_KEY) ?? "{}") as Record<
+      string,
+      StreamMeta
+    >;
   } catch {
     return {};
   }
 }
 
-export function saveStreamMeta(id: string, meta: StreamMeta): Record<string, StreamMeta> {
+export function saveStreamMeta(
+  id: string,
+  meta: StreamMeta,
+): Record<string, StreamMeta> {
   const all = loadStreamMeta();
   all[id] = meta;
   localStorage.setItem(META_KEY, JSON.stringify(all));
@@ -216,7 +248,13 @@ export function saveStreamMeta(id: string, meta: StreamMeta): Record<string, Str
 // address, so the employer knows the stream goes to someone who can sign for
 // it, with no KYC and nothing on-chain. Proofs are kept in this browser.
 
-export type Proof = { address: string; message: string; key: string; signature: string; at: number };
+export type Proof = {
+  address: string;
+  message: string;
+  key: string;
+  signature: string;
+  at: number;
+};
 const PROOFS_KEY = `caudal.${NETWORK}.proofs`;
 
 export function proofMessage(address: string): string {
@@ -225,18 +263,35 @@ export function proofMessage(address: string): string {
 
 export function loadProofs(): Record<string, Proof> {
   try {
-    return JSON.parse(localStorage.getItem(PROOFS_KEY) ?? "{}") as Record<string, Proof>;
+    return JSON.parse(localStorage.getItem(PROOFS_KEY) ?? "{}") as Record<
+      string,
+      Proof
+    >;
   } catch {
     return {};
   }
 }
 
-export async function signProof(wallet: Wallet, address: string): Promise<Proof> {
+export async function signProof(
+  wallet: Wallet,
+  address: string,
+): Promise<Proof> {
   const message = proofMessage(address);
   const sig = await (
-    wallet as { signData(payload: string, address?: string): Promise<{ key: string; signature: string }> }
+    wallet as {
+      signData(
+        payload: string,
+        address?: string,
+      ): Promise<{ key: string; signature: string }>;
+    }
   ).signData(message, address);
-  const proof: Proof = { address, message, key: sig.key, signature: sig.signature, at: Date.now() };
+  const proof: Proof = {
+    address,
+    message,
+    key: sig.key,
+    signature: sig.signature,
+    at: Date.now(),
+  };
   const all = loadProofs();
   all[address] = proof;
   localStorage.setItem(PROOFS_KEY, JSON.stringify(all));
@@ -244,8 +299,16 @@ export async function signProof(wallet: Wallet, address: string): Promise<Proof>
 }
 
 /** True when `proof` is a valid signature of the expected message by `address`'s key. */
-export async function verifyProof(proof: Proof | undefined, address: string): Promise<boolean> {
-  if (!proof || proof.address !== address || proof.message !== proofMessage(address)) return false;
+export async function verifyProof(
+  proof: Proof | undefined,
+  address: string,
+): Promise<boolean> {
+  if (
+    !proof ||
+    proof.address !== address ||
+    proof.message !== proofMessage(address)
+  )
+    return false;
   const sig = { key: proof.key, signature: proof.signature };
   try {
     if (await checkSignature(proof.message, sig, address)) return true;
@@ -261,16 +324,21 @@ export async function verifyProof(proof: Proof | undefined, address: string): Pr
 
 /** Turn what a wallet or provider threw into a sentence a user can act on. */
 export function friendlyError(e: unknown): string {
-  const raw = String((e as Error)?.message ?? (e as { info?: string })?.info ?? e);
+  const raw = String(
+    (e as Error)?.message ?? (e as { info?: string })?.info ?? e,
+  );
   if (/No UTxOs found in wallet|collateral/i.test(raw))
     return NETWORK === "devnet"
       ? "Tu billetera no tiene ADA todavía. Tocá «+ Fondear» arriba a la derecha y probá de nuevo."
       : "Tu billetera no tiene ADA. Cargale ADA de prueba desde el faucet de preprod.";
   if (/insufficient|not enough|UTxO Balance/i.test(raw))
     return "Saldo insuficiente: el monto más la comisión, el depósito y el fee de red superan lo que tenés.";
-  if (/paused/i.test(raw)) return "El protocolo está en pausa: por ahora no se pueden abrir streams nuevos (cobrar y cancelar siguen funcionando).";
-  if (/declined|rejected by user|user canceled/i.test(raw)) return "Cancelaste la firma en la billetera.";
-  if (/bech32|invalid address|Invalid.*address/i.test(raw)) return "La dirección del trabajador no es válida.";
+  if (/paused/i.test(raw))
+    return "El protocolo está en pausa: por ahora no se pueden abrir streams nuevos (cobrar y cancelar siguen funcionando).";
+  if (/declined|rejected by user|user canceled/i.test(raw))
+    return "Cancelaste la firma en la billetera.";
+  if (/bech32|invalid address|Invalid.*address/i.test(raw))
+    return "La dirección del trabajador no es válida.";
   if (/Settings UTxO not found/i.test(raw))
     return "No encuentro el protocolo en esta red. ¿Se reinició el devnet? Corré settings-init de nuevo.";
   if (/Network Error|ECONNREFUSED|Failed to fetch/i.test(raw))
@@ -335,7 +403,11 @@ export async function openSession(
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-type Signable = { sign(): Promise<unknown>; submit(): Promise<unknown>; txHash: string };
+type Signable = {
+  sign(): Promise<unknown>;
+  submit(): Promise<unknown>;
+  txHash: string;
+};
 
 export async function signAndSubmit(built: Signable): Promise<string> {
   await built.sign();
@@ -344,7 +416,11 @@ export async function signAndSubmit(built: Signable): Promise<string> {
 }
 
 /** Wait until a submitted tx's outputs are queryable. */
-export async function waitForTx(provider: Provider, txHash: string, timeoutMs = 180_000) {
+export async function waitForTx(
+  provider: Provider,
+  txHash: string,
+  timeoutMs = 180_000,
+) {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
     try {
@@ -362,11 +438,17 @@ export async function waitUntilChain(provider: Provider, ms: number) {
   while ((await chainTime(provider)) < ms) await wait(3_000);
 }
 
-export async function lovelaceBalance(provider: Provider, address: string): Promise<bigint> {
+export async function lovelaceBalance(
+  provider: Provider,
+  address: string,
+): Promise<bigint> {
   const utxos = await provider.fetchAddressUTxOs(address);
   return utxos.reduce(
     (sum, u) =>
-      sum + BigInt(u.output.amount.find((a) => a.unit === "lovelace")?.quantity ?? "0"),
+      sum +
+      BigInt(
+        u.output.amount.find((a) => a.unit === "lovelace")?.quantity ?? "0",
+      ),
     0n,
   );
 }
@@ -375,10 +457,15 @@ export function formatAda(lovelace: bigint, decimals = 6): string {
   const negative = lovelace < 0n;
   const abs = negative ? -lovelace : lovelace;
   const whole = abs / 1_000_000n;
-  const frac = (abs % 1_000_000n).toString().padStart(6, "0").slice(0, decimals);
+  const frac = (abs % 1_000_000n)
+    .toString()
+    .padStart(6, "0")
+    .slice(0, decimals);
   return `${negative ? "-" : ""}${whole.toLocaleString("es-AR")}${decimals > 0 ? `,${frac}` : ""}`;
 }
 
 export function shortAddr(address: string): string {
-  return address.length > 24 ? `${address.slice(0, 14)}…${address.slice(-8)}` : address;
+  return address.length > 24
+    ? `${address.slice(0, 14)}…${address.slice(-8)}`
+    : address;
 }

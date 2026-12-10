@@ -39,14 +39,19 @@ export function Landing({
   provider,
   deployment,
 }: {
-  provider: Provider;
-  deployment: CaudalDeployment;
+  provider: Provider | null;
+  deployment: CaudalDeployment | null;
 }) {
   const [live, setLive] = useState<Live | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [now, setNow] = useState(Date.now());
 
+  // Without a deployment (e.g. preprod not launched yet) the page still
+  // explains the product; only the live figures are missing.
+  const offline = !provider || !deployment;
+  const wait = offline ? "—" : "…";
   useEffect(() => {
+    if (!provider || !deployment) return;
     let stop = false;
     let history: StreamHistory | null = null;
     const load = async () => {
@@ -115,7 +120,7 @@ export function Landing({
   )[0];
   const fee = live
     ? `${(live.feeBps / 100).toFixed(2).replace(".", ",")} %`
-    : "…";
+    : wait;
 
   return (
     <div className="landing">
@@ -173,7 +178,11 @@ export function Landing({
                 <div className="lcard-head">
                   <b>Ningún stream fluyendo ahora</b>
                   <span className="chip">
-                    {live ? "en vivo" : "conectando…"}
+                    {live
+                      ? "en vivo"
+                      : offline
+                        ? "próximamente"
+                        : "conectando…"}
                   </span>
                 </div>
                 <p className="muted">
@@ -195,27 +204,35 @@ export function Landing({
         <section className="lstats" aria-label="El protocolo en vivo">
           <Stat
             label="Streams activos"
-            value={live ? String(ada.length) : "…"}
+            value={live ? String(ada.length) : wait}
           />
           <Stat
             label="ADA bloqueados en el contrato"
-            value={live ? formatAda(locked, 2) : "…"}
+            value={live ? formatAda(locked, 2) : wait}
           />
           <Stat
             label="Fluyendo ahora"
-            value={live ? `${formatAda(perHour, 2)} ADA/h` : "…"}
+            value={live ? `${formatAda(perHour, 2)} ADA/h` : wait}
           />
           <Stat
             label="Pagado a trabajadores"
             value={
               live?.paidToWorkers != null
                 ? `${formatAda(live.paidToWorkers, 2)} ADA`
-                : "…"
+                : wait
             }
           />
           <Stat
             label="Protocolo"
-            value={live ? (live.paused ? "en pausa" : "activo") : "…"}
+            value={
+              live
+                ? live.paused
+                  ? "en pausa"
+                  : "activo"
+                : offline
+                  ? "próximamente"
+                  : "…"
+            }
             tone={live?.paused ? "warn" : "ok"}
           />
         </section>
@@ -227,6 +244,14 @@ export function Landing({
           . Las direcciones y los montos en Cardano son públicos: cualquiera
           puede verlos en un explorador.
         </p>
+        {offline && (
+          <p className="lpending">
+            La app en {NETWORK === "preprod" ? "Cardano Preprod" : NETWORK} se
+            habilita en breve. Mientras tanto podés ver cómo funciona y revisar
+            el código; los números en vivo aparecen apenas el contrato esté
+            publicado.
+          </p>
+        )}
         {live?.pending && (
           <p className="hint-warn small lpending">
             Cambio de gobernanza anunciado: pausa=
@@ -297,7 +322,7 @@ export function Landing({
             <Step title="Todo es verificable">
               Contrato:{" "}
               <code title={live?.scriptAddress}>
-                {live ? shortAddr(live.scriptAddress) : "…"}
+                {live ? shortAddr(live.scriptAddress) : wait}
               </code>
               .
               {live?.created != null &&
