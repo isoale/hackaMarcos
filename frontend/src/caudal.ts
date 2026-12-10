@@ -9,6 +9,9 @@ import {
   type NetworkInput,
   YaciProvider,
 } from "@meshsdk/core";
+import { sha256 } from "@noble/hashes/sha2";
+import { bytesToHex } from "@noble/hashes/utils";
+import { entropyToMnemonic } from "bip39";
 
 import {
   type CaudalDeployment,
@@ -89,7 +92,22 @@ export function setDemoMnemonic(role: DemoRole, words: string[]) {
   localStorage.setItem(storageKey(role), words.join(" "));
 }
 
+/**
+ * Devnet demo wallets are derived from the deployment itself, so every browser
+ * pointed at the same devnet gets the same Empleador and Trabajador: a stream
+ * opened in one tab can be claimed in another. These keys are public by
+ * construction and only ever used on the local devnet (the admin key is not
+ * derived: it is imported from off-chain/.env.local).
+ */
 export function ensureDemoMnemonic(role: DemoRole): string[] {
+  const deployment = loadDeployment();
+  if (NETWORK === "devnet" && deployment && role !== "admin") {
+    const seed = `caudal-devnet-demo:${deployment.derived?.streamPolicyId ?? deployment.settings.seedUtxo.txHash}:${role}`;
+    const entropy = bytesToHex(sha256(new TextEncoder().encode(seed)));
+    const words = entropyToMnemonic(entropy).split(" ");
+    setDemoMnemonic(role, words);
+    return words;
+  }
   const existing = demoMnemonic(role);
   if (existing) return existing;
   const brewed = MeshWallet.brew();

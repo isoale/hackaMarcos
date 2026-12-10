@@ -172,7 +172,9 @@ function Dashboard({ provider }: { provider: Provider }) {
   const [demoBook, setDemoBook] = useState<Contact[]>([]);
   const [contacts, setContacts] = useState<Contact[]>(loadContacts);
   const [now, setNow] = useState(Date.now());
-  const [filter, setFilter] = useState<"all" | "mine">("all");
+  const [filter, setFilter] = useState<"role" | "all">("role");
+  const [viewSel, setViewSel] = useState<DemoRole>("employer");
+  useEffect(() => setFilter("role"), [role, viewSel]);
   const [lastSync, setLastSync] = useState<number | null>(null);
   const [browserAlerts, setBrowserAlerts] = useState(
     () => typeof Notification !== "undefined" && Notification.permission === "granted",
@@ -419,11 +421,31 @@ function Dashboard({ provider }: { provider: Provider }) {
     let today = 0;
     let fees = 0n;
     let flowing = 0;
+    let minePerMs = 0;
+    let mineClaimed = 0n;
+    let mineCommitted = 0n;
+    let mineFlowed = 0n;
+    let mineCount = 0;
+    let payPerMs = 0;
+    let payLocked = 0n;
+    let payCount = 0;
     for (const s of streams) {
       const a = accrued(s.datum.total, s.datum.start, s.datum.end, now);
       const avail = a - s.datum.withdrawn;
       available += avail;
-      if (paymentKeyHash(s.datum.recipient) === pkh) availableMine += avail;
+      if (paymentKeyHash(s.datum.recipient) === pkh) {
+        availableMine += avail;
+        mineCount += 1;
+        mineClaimed += s.datum.withdrawn;
+        mineCommitted += s.datum.total;
+        mineFlowed += a;
+        if (flowingAt(s, now)) minePerMs += rate(s);
+      }
+      if (paymentKeyHash(s.datum.sender) === pkh) {
+        payCount += 1;
+        payLocked += lovelaceIn(s);
+        if (flowingAt(s, now)) payPerMs += rate(s);
+      }
       locked += lovelaceIn(s);
       committed += s.datum.total;
       claimed += s.datum.withdrawn;
@@ -435,24 +457,54 @@ function Dashboard({ provider }: { provider: Provider }) {
       }
       if (config) fees += minFee(creationFee(s.datum.total, config.feeBps));
     }
-    return { available, availableMine, locked, committed, claimed, flowed, perMs, today, fees, flowing };
+    return {
+      available, availableMine, locked, committed, claimed, flowed, perMs, today, fees, flowing,
+      minePerMs, mineClaimed, mineCommitted, mineFlowed, mineCount, payPerMs, payLocked, payCount,
+    };
   }, [streams, now, pkh, config]);
 
-  const visible = (
-    filter === "mine"
-      ? streams.filter(
-          (s) => paymentKeyHash(s.datum.recipient) === pkh || paymentKeyHash(s.datum.sender) === pkh,
-        )
-      : streams
-  )
+  // What the screen is about: on devnet the demo role, with a real wallet
+  // the view the user picks. Each view shows its own streams first.
+  const view: DemoRole = NETWORK === "devnet" ? role : viewSel;
+  const isMineFor = (st: Stream) =>
+    view === "worker"
+      ? paymentKeyHash(st.datum.recipient) === pkh
+      : view === "employer"
+        ? paymentKeyHash(st.datum.sender) === pkh
+        : true;
+  const visible = (filter === "role" ? streams.filter(isMineFor) : streams)
     .slice()
     .sort((a, b) => {
-      // Mine first, then by what is available now.
-      const mineA = paymentKeyHash(a.datum.recipient) === pkh ? 1 : 0;
-      const mineB = paymentKeyHash(b.datum.recipient) === pkh ? 1 : 0;
-      if (mineA !== mineB) return mineB - mineA;
+      const ma = isMineFor(a) ? 1 : 0;
+      const mb = isMineFor(b) ? 1 : 0;
+      if (ma !== mb) return mb - ma;
       return a.datum.end - b.datum.end;
     });
+  const roleCount = streams.filter(isMineFor).length;
+
+  const claimable = streams.filter(
+    (st) =>
+      paymentKeyHash(st.datum.recipient) === pkh &&
+      accrued(st.datum.total, st.datum.start, st.datum.end, Date.now()) > st.datum.withdrawn,
+  );
+  const claimAll = () =>
+    run("Cobrando todo", async (step) => {
+      if (!session) return;
+      let total = 0n;
+      for (const [i, st] of claimable.entries()) {
+        step(`stream ${i + 1} de ${claimable.length}: armando y firmando`);
+        const { built, amount } = await session.caudal.claim(st);
+        const tx = await signAndSubmit(built);
+        step(`stream ${i + 1} de ${claimable.length}: esperando confirmación`);
+        await waitForTx(session.provider, tx);
+        total += amount;
+        note("mine", `Cobraste ${formatAda(amount, 2)} ADA de ${meta[st.id]?.company ?? nameOf(st.datum.sender)}`, tx);
+      }
+      if (claimable.length > 1) note("info", `Total cobrado: ${formatAda(total, 2)} ADA de ${claimable.length} streams`);
+    });
+
+  const streamsTitle =
+    view === "worker" ? "Te pagan" : view === "employer" ? "Tu nómina" : "Todos los streams";
 
   const syncedAgo = lastSync ? Math.max(0, Math.round((now - lastSync) / 1000)) : null;
 
@@ -507,6 +559,15 @@ function Dashboard({ provider }: { provider: Provider }) {
               {availableCip30().length === 0 && <span className="muted">Instalá Lace o Eternl</span>}
             </div>
           )}
+          {NETWORK !== "devnet" && (
+            <div className="seg">
+              {(Object.keys(ROLE_LABEL) as DemoRole[]).map((r) => (
+                <button key={r} className={viewSel === r ? "on" : ""} onClick={() => setViewSel(r)}>
+                  {r === "employer" ? "Pago" : r === "worker" ? "Cobro" : "Admin"}
+                </button>
+              ))}
+            </div>
+          )}
           {session && (
             <div className="wallet" title={session.address}>
               <small>{nameOf(session.address)} · {shortAddr(session.address)}</small>
@@ -530,12 +591,28 @@ function Dashboard({ provider }: { provider: Provider }) {
 
       {/* ------------------------------------------------------------ metrics */}
       <section className="kpis">
-        <Kpi
-          label="Disponible para cobrar"
-          value={`${formatAda(m.available, 2)} ADA`}
-          accent
-          sub={pkh && m.availableMine > 0n ? `tuyo: ${formatAda(m.availableMine, 2)} ADA` : "suma de todos los streams"}
-        />
+        {view === "worker" ? (
+          <Kpi
+            label="Tuyo para cobrar"
+            value={`${formatAda(m.availableMine, 2)} ADA`}
+            accent
+            sub={`de ${m.mineCount} streams · en todo el protocolo ${formatAda(m.available, 2)} ADA`}
+          />
+        ) : view === "employer" ? (
+          <Kpi
+            label="Tu nómina fluye a"
+            value={`${((m.payPerMs * 3_600_000) / 1e6).toFixed(2)} ADA/h`}
+            accent
+            sub={`${m.payCount} streams · ${formatAda(m.payLocked, 2)} ADA bloqueados tuyos`}
+          />
+        ) : (
+          <Kpi
+            label="Disponible para cobrar"
+            value={`${formatAda(m.available, 2)} ADA`}
+            accent
+            sub="suma de todos los streams"
+          />
+        )}
         <Kpi
           label="Fluyendo ahora"
           value={`${((m.perMs * 1000) / 1e6).toFixed(4)} ADA/s`}
@@ -566,7 +643,62 @@ function Dashboard({ provider }: { provider: Provider }) {
       {/* -------------------------------------------------------------- body */}
       <main className="body">
         <aside className="side">
-          {session && config ? (
+          {!session && (
+            <section className="panel">
+              <p className="muted">
+                {NETWORK === "devnet" && role === "admin"
+                  ? "Pegá el MNEMONIC de off-chain/.env.local para actuar como admin."
+                  : "Conectá una billetera para empezar."}
+              </p>
+              {NETWORK === "devnet" && role === "admin" && <AdminImport onDone={() => connectDemo("admin")} />}
+            </section>
+          )}
+          {session && view === "worker" && (
+            <>
+              <section className="panel hero">
+                <small className="muted">Tuyo, disponible ahora</small>
+                <div className="hero-amount">
+                  {formatAda(m.availableMine, 6)} <span>ADA</span>
+                </div>
+                <small className="muted">
+                  {m.mineCount === 0
+                    ? "Todavía nadie te paga con esta billetera."
+                    : `Te llegan ${((m.minePerMs * 3_600_000) / 1e6).toFixed(4)} ADA/h de ${m.mineCount} streams`}
+                </small>
+                <button
+                  className="btn-primary wide big"
+                  disabled={!!busy || claimable.length === 0 || (config?.paused ?? false)}
+                  onClick={claimAll}
+                >
+                  {config?.paused
+                    ? "Protocolo en pausa"
+                    : claimable.length > 1
+                      ? `Cobrar todo (${claimable.length} streams)`
+                      : `Cobrar ${formatAda(m.availableMine, 2)} ADA`}
+                </button>
+                <dl className="facts">
+                  <div><dt>Ya cobraste</dt><dd>{formatAda(m.mineClaimed, 2)} ADA</dd></div>
+                  <div><dt>Falta que fluya</dt><dd>{formatAda(m.mineCommitted - m.mineFlowed, 2)} ADA</dd></div>
+                  <div><dt>Total comprometido</dt><dd>{formatAda(m.mineCommitted, 2)} ADA</dd></div>
+                </dl>
+                {balance === 0n && (
+                  <p className="small muted">
+                    No necesitás ADA para empezar a ganar, pero sí unos pocos para pagar la red al cobrar
+                    {NETWORK === "devnet" ? ": tocá «+ Fondear»." : "."}
+                  </p>
+                )}
+              </section>
+              <Identity
+                session={session}
+                verified={isVerified(session.address)}
+                disabled={!!busy}
+                run={run}
+                note={note}
+                onProof={() => setProofs(loadProofs())}
+              />
+            </>
+          )}
+          {session && config && view === "employer" && (
             <CreateStream
               session={session}
               config={config}
@@ -580,59 +712,57 @@ function Dashboard({ provider }: { provider: Provider }) {
               run={run}
               note={note}
             />
-          ) : (
-            <section className="panel">
-              <p className="muted">
-                {NETWORK === "devnet" && role === "admin"
-                  ? "Pegá el MNEMONIC de off-chain/.env.local para actuar como admin."
-                  : "Conectá una billetera para empezar."}
-              </p>
-              {NETWORK === "devnet" && role === "admin" && !session && (
-                <AdminImport onDone={() => connectDemo("admin")} />
-              )}
-            </section>
           )}
-          {session && (
-            <Identity
+          {view === "admin" && (
+            <Governance
               session={session}
-              verified={isVerified(session.address)}
+              config={config}
+              isAdmin={isAdmin}
               disabled={!!busy}
               run={run}
               note={note}
-              onProof={() => setProofs(loadProofs())}
             />
           )}
-          <Governance
-            session={session}
-            config={config}
-            isAdmin={isAdmin}
-            disabled={!!busy}
-            run={run}
-            note={note}
-          />
         </aside>
 
         <section className="streams panel">
           <div className="panel-head">
-            <h3>Streams</h3>
+            <h3>{filter === "role" ? streamsTitle : "Todos los streams"}</h3>
             <div className="seg small">
-              <button className={filter === "all" ? "on" : ""} onClick={() => setFilter("all")}>
+              {view !== "admin" && (
+                <button className={filter === "role" ? "on" : ""} onClick={() => setFilter("role")}>
+                  {view === "worker" ? "Me pagan" : "Pago yo"} ({roleCount})
+                </button>
+              )}
+              <button
+                className={filter === "all" || view === "admin" ? "on" : ""}
+                onClick={() => setFilter("all")}
+              >
                 Todos ({streams.length})
-              </button>
-              <button className={filter === "mine" ? "on" : ""} onClick={() => setFilter("mine")}>
-                Míos
               </button>
             </div>
           </div>
           <div className="scroll grid-streams">
             {visible.length === 0 && (
               <div className="empty">
-                <p>No hay streams{filter === "mine" ? " tuyos" : ""} todavía.</p>
-                <ol className="muted small">
-                  {balance === 0n && <li>Tocá «+ Fondear» para tener ADA de prueba.</li>}
-                  <li>Elegí un trabajador (o «Trabajador» de la agenda) y un monto.</li>
-                  <li>Tocá «Abrir stream» y mirá cómo fluye segundo a segundo.</li>
-                </ol>
+                {view === "worker" && filter === "role" ? (
+                  <>
+                    <p>Todavía nadie te paga con esta billetera.</p>
+                    <ol className="muted small">
+                      <li>Pasá a «Empleador» y abrí un stream para «Trabajador» (está en la agenda).</li>
+                      <li>Volvé a «Trabajador»: vas a ver el saldo subir cada segundo y el botón Cobrar.</li>
+                    </ol>
+                  </>
+                ) : (
+                  <>
+                    <p>No hay streams todavía.</p>
+                    <ol className="muted small">
+                      {balance === 0n && <li>Tocá «+ Fondear» para tener ADA de prueba.</li>}
+                      <li>Elegí un trabajador de la agenda y un monto.</li>
+                      <li>Tocá «Abrir stream» y mirá cómo fluye segundo a segundo.</li>
+                    </ol>
+                  </>
+                )}
               </div>
             )}
             {session &&

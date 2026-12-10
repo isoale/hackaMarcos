@@ -225,3 +225,29 @@ input.valid { border-color: #2a5a40; }
 .toast.ev-deposit { border-color: #2a5a40; }
 .toast.ev-claim { border-color: #2a3f5a; }
 .toast.ev-close { border-color: #4a2323; }
+
+/* ------------------------------------------------------- role views */
+.hero { display: flex; flex-direction: column; gap: 6px; border-color: #2a5a40; }
+.hero-amount {
+  font-size: 34px; font-weight: 700; color: var(--accent); font-variant-numeric: tabular-nums;
+  letter-spacing: -0.5px; line-height: 1.1;
+}
+.hero-amount span { font-size: 15px; color: var(--muted); font-weight: 500; }
+.btn-primary.big { padding: 12px; font-size: 15px; margin: 6px 0 2px; }
+/* Compact form so "Abrir un stream" fits without scrolling on a laptop. */
+.side .panel { padding: 12px 14px; }
+.side label { margin-bottom: 6px; font-size: 12px; }
+.side input, .side select { padding: 6px 8px; }
+.side .facts { margin: 6px 0 8px; gap: 2px; }
+.side h3 { margin: 0 0 2px; }
+.body { grid-template-columns: 380px minmax(0, 1fr) 270px; }
+@media (max-width: 1150px) { .body { grid-template-columns: 1fr; } }
+.side .row { flex-wrap: nowrap; }
+.side .row > label { min-width: 0; }
+.side input, .side select { min-width: 0; width: 100%; box-sizing: border-box; }
+.side label.check input { width: auto; }
+.side label { margin: 3px 0; gap: 3px; }
+.side .muted.small { margin: 2px 0 4px; }
+.side .book { margin: 2px 0 2px; }
+.side .row.nowrap select { flex: 0 0 82px; width: 82px; }
+.side .row.nowrap input { flex: 1; }
