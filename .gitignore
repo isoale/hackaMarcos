@@ -14,6 +14,11 @@ node_modules/
 # connection seam and is committed.
 off-chain/.env
 
+# A local devnet's deployment changes on every devnet reset; public networks'
+# deployments (deployments/preprod.json) are committed.
+deployments/devnet.json
+.yaci-devnet.log
+
 # IDE
 .idea/
 .vscode/
@@ -23,3 +28,7 @@ off-chain/.env
 # OS
 .DS_Store
 Thumbs.db
+
+# Yaci DevKit local state
+devnet/logs/
+devnet/yaci-cli.history

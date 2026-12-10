@@ -1,7 +1,7 @@
 //// Test fixtures shared by the validator tests. Nothing here is used by a
 //// validator at run time.
 
-use cardano/address.{Address, Inline, VerificationKey}
+use cardano/address.{Address}
 use cardano/assets.{add, from_lovelace, zero}
 use cardano/transaction.{
   InlineDatum, Input, NoDatum, Output, OutputReference, Transaction,
@@ -127,8 +127,3 @@ pub fn with_settings(
   }
 }
 
-/// Unused-variable guard for the `Inline` / `VerificationKey` imports, which
-/// some tests need to build stake credentials by hand.
-pub fn inline_key(pkh: ByteArray) {
-  Inline(VerificationKey(pkh))
-}

@@ -1,0 +1,24 @@
+# Frontend (Vite + React + MeshJS) — Caudal web app
+# Part of Brigada_Hackathon_DevX
+#
+# Imports the off-chain library from ../off-chain/src (same tx code as the CLI)
+# and reads ../deployments/<network>.json. Network: VITE_CARDANO_NETWORK in
+# .env.local ("devnet" by default; "preprod" needs VITE_BLOCKFROST_PROJECT_ID).
+
+_install:
+    @if [ ! -d node_modules ] || [ package.json -nt node_modules ]; then npm install --no-fund --no-audit --loglevel=error; fi
+    @if [ ! -d ../off-chain/node_modules ]; then npm --prefix ../off-chain install --no-fund --no-audit --loglevel=error; fi
+
+# Local dev server on http://localhost:5173 (proxies the Yaci devnet).
+dev: _install
+    npm run dev
+
+# Production bundle into dist/ (type-checks first).
+build: _install
+    @npm run --silent build
+
+test:
+    @echo "Frontend has no unit tests; its tx logic is tested in off-chain/."
+
+clean:
+    @rm -rf node_modules dist

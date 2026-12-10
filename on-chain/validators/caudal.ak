@@ -1,4 +1,4 @@
-use aiken/cbor
+use aiken/primitive/bytearray
 use aiken/collection/dict
 use aiken/collection/list
 use aiken/crypto.{blake2b_256}
@@ -78,9 +78,18 @@ pub const bps_denominator = 10_000
 
 // --------------------------------- PURE MATH ----------------------------------
 
-/// The stream NFT's asset name for a given seed UTxO.
+/// The stream NFT's asset name for a given seed UTxO:
+/// `blake2b_256(transaction_id ++ output_index as 2 big-endian bytes)`.
+/// A plain byte concatenation (not CBOR) so any off-chain library derives the
+/// same name. Output indexes are well below 65536 in practice; a larger one
+/// fails `from_int_big_endian` and simply can't be used as a seed.
 pub fn stream_token_name(seed: OutputReference) -> AssetName {
-  blake2b_256(cbor.serialise(seed))
+  blake2b_256(
+    bytearray.concat(
+      seed.transaction_id,
+      bytearray.from_int_big_endian(seed.output_index, 2),
+    ),
+  )
 }
 
 /// Amount accrued at time `now`: 0 before `start`, `total` from `end` on,
@@ -973,4 +982,9 @@ fn is_sorted(xs: List<Int>) -> Bool {
     [a, b, ..rest] -> a <= b && is_sorted([b, ..rest])
     _ -> True
   }
+}
+
+test stream_token_name_is_stable() {
+  // Cross-checked off-chain in off-chain/src/stream.test.ts (same seed).
+  stream_token_name(mock_output_reference(5)) == #"611e3aae7d79620dfbd3ac59ecfde56276be1b281dcec05c85e80eed9251091d"
 }

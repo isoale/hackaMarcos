@@ -1,7 +1,7 @@
 {
   "name": "Brigada_Hackathon_DevX-off-chain",
   "version": "0.0.0",
-  "description": "Off-chain GiftCard + contracts-library Settings bindings for Brigada_Hackathon_DevX — importable as a library",
+  "description": "Caudal (streaming payroll) off-chain: stream contract + contracts-library Settings bindings — importable as a library",
   "type": "module",
   "main": "./dist/index.js",
   "module": "./dist/index.js",
@@ -36,6 +36,7 @@
   "dependencies": {
     "@contracts-library/meshjs": "0.2.0",
     "@meshsdk/core": "2.0.1",
+    "@noble/hashes": "^1.8.0",
     "dotenv": "^16.4.0"
   },
   "devDependencies": {

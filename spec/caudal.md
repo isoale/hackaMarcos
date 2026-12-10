@@ -32,7 +32,7 @@ a smart wallet or a DAO with no change to Caudal.
 
 - **Streamed asset**: one `(policy, name)` per stream; ADA is `("", "")`.
 - **Stream NFT**: policy = the `stream` validator's hash; name =
-  `blake2b_256(cbor(seed))` where `seed` is an `OutputReference` the creation
+  `blake2b_256(tx_id ++ u16be(index))` of the `seed` UTxO, where `seed` is an `OutputReference` the creation
   transaction spends. Exactly one exists per live stream. It marks the UTxO as
   a genuine stream and is burned when the stream is cancelled.
 - **Deposit**: lovelace kept in the stream UTxO so it always satisfies the
@@ -101,7 +101,7 @@ Mint: `+1` stream NFT. Outputs: the stream UTxO, the fee to `treasury`, change.
 Rules:
 1. Settings is present, `pause_protocol = False`, `0 <= fee_bps <= max_fee_bps`.
 2. `seed` is spent; exactly one token of the stream policy is minted, quantity
-   1, named `blake2b_256(cbor(seed))`.
+   1, named `blake2b_256(tx_id ++ u16be(index))`.
 3. Exactly one output holds that NFT. It sits at the stream script (payment
    credential), has no reference script and an inline `StreamDatum` with
    `withdrawn = 0`, `total > 0`, `start < end`, `deposit >= min_deposit`, an
