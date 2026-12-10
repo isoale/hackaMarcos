@@ -1,16 +1,16 @@
-use aiken/primitive/bytearray
 use aiken/collection/dict
 use aiken/collection/list
 use aiken/crypto.{blake2b_256}
 use aiken/interval.{Finite}
+use aiken/primitive/bytearray
 use cardano/address.{Address, Script}
 use cardano/assets.{
   AssetName, Assets, PolicyId, ada_asset_name, ada_policy_id, add, from_asset,
-  from_lovelace, quantity_of, tokens,
+  from_lovelace, lovelace_of, quantity_of, tokens,
 }
 use cardano/transaction.{
-  InlineDatum, Input, NoDatum, Output, OutputReference, Transaction,
-  find_input, placeholder,
+  InlineDatum, Input, NoDatum, Output, OutputReference, Transaction, find_input,
+  placeholder,
 }
 use contracts_library/authorization
 use helpers.{
@@ -145,8 +145,11 @@ validator stream(
   mint(redeemer: MintAction, policy_id: PolicyId, tx: Transaction) {
     when redeemer is {
       Create { seed } -> {
-        let config =
-          protocol_settings.read(tx, settings_policy, settings_token_name)
+        let config = protocol_settings.read(
+          tx,
+          settings_policy,
+          settings_token_name,
+        )
         validate_create(
           config.pause_protocol,
           config.fee_bps,
@@ -184,23 +187,24 @@ validator stream(
     // I8 — genuine stream: the UTxO holds exactly one NFT of this script's own
     // policy. A look-alike UTxO sent to the script address with a forged datum
     // has no NFT, so it can never be spent as a stream.
-    expect [Pair(token, 1)] = tokens(own_output.value, own_hash) |> dict.to_pairs
+    expect [Pair(token, 1)] = tokens(own_output.value, own_hash)
+      |> dict.to_pairs
     expect InlineDatum(_) = own_output.datum
 
     // I9 — one stream per transaction. Rules out double satisfaction: two
     // streams can never share one payout or one continuing output.
-    expect [_] =
-      list.filter(
-        tx.inputs,
-        fn(input) {
-          input.output.address.payment_credential == Script(own_hash)
-        },
-      )
+    expect [_] = list.filter(
+      tx.inputs,
+      fn(input) { input.output.address.payment_credential == Script(own_hash) },
+    )
 
     when redeemer is {
       Claim -> {
-        let config =
-          protocol_settings.read(tx, settings_policy, settings_token_name)
+        let config = protocol_settings.read(
+          tx,
+          settings_policy,
+          settings_token_name,
+        )
         validate_claim(
           config.pause_protocol,
           datum,
@@ -249,8 +253,10 @@ fn validate_create(
   expect name == token
 
   // The one output that holds the NFT is the new stream.
-  expect [out] =
-    list.filter(outputs, fn(output) { quantity_of(output.value, policy_id, token) > 0 })
+  expect [out] = list.filter(
+    outputs,
+    fn(output) { quantity_of(output.value, policy_id, token) > 0 },
+  )
   expect out.address.payment_credential == Script(policy_id)
   expect out.reference_script == None
   expect InlineDatum(raw) = out.datum
@@ -284,8 +290,12 @@ fn validate_create(
   )
 }
 
-/// Claim: the recipient takes `accrued(now) - withdrawn`; the stream continues
-/// with exactly that much less and `withdrawn` updated.
+/// Claim: the recipient takes `accrued(now) - withdrawn`. While something is
+/// still left to flow, the stream continues with exactly that much less and
+/// `withdrawn` updated. The claim that takes the last of the total closes the
+/// stream instead: the NFT is burned and the deposit goes back to the sender,
+/// so a finished stream never needs a second transaction (and a continuation
+/// holding only the deposit can never fall under the ledger's min-ADA).
 fn validate_claim(
   paused: Bool,
   datum: StreamDatum,
@@ -294,16 +304,16 @@ fn validate_claim(
   token: AssetName,
   tx: Transaction,
 ) -> Bool {
-  let
-    Transaction {
-      outputs,
-      mint,
-      validity_range,
-      extra_signatories,
-      withdrawals,
-      ..
-    }
-  = tx
+  let  
+      Transaction {
+        outputs,
+        mint,
+        validity_range,
+        extra_signatories,
+        withdrawals,
+        ..
+      }
+    = tx
 
   // I10 — no claims while paused.
   expect !paused
@@ -323,14 +333,53 @@ fn validate_claim(
   // I1 — withdrawn strictly increases; nothing to claim means no tx.
   expect delta > 0
 
-  // The stream NFT is neither minted nor burned on Claim.
+  if new_withdrawn == datum.total {
+    // I13 — final claim closes the stream: the NFT is burned...
+    expect [Pair(name, -1)] = tokens(mint, own_hash) |> dict.to_pairs
+    expect name == token
+    // ...and the sender gets the deposit back. I9 (one stream per tx) keeps
+    // this output from being counted twice.
+    list.any(
+      outputs,
+      fn(output) {
+        output.address == datum.sender && lovelace_of(output.value) >= datum.deposit
+      },
+    )
+  } else {
+    validate_continuation(
+      datum,
+      own_output,
+      own_hash,
+      token,
+      outputs,
+      mint,
+      new_withdrawn,
+      delta,
+    )
+  }
+}
+
+/// I2/I3/I5/I7 for a Claim that leaves something still to flow.
+fn validate_continuation(
+  datum: StreamDatum,
+  own_output: Output,
+  own_hash: PolicyId,
+  token: AssetName,
+  outputs: List<Output>,
+  mint: Assets,
+  new_withdrawn: Int,
+  delta: Int,
+) -> Bool {
+  // The stream NFT is neither minted nor burned on a partial Claim.
   expect dict.is_empty(tokens(mint, own_hash))
 
   // I2/I7 — exactly one continuing output (the one holding the NFT), at the
   // SAME full address (payment and stake credential), with the datum carried
   // over and only `withdrawn` updated.
-  expect [cont] =
-    list.filter(outputs, fn(output) { quantity_of(output.value, own_hash, token) > 0 })
+  expect [cont] = list.filter(
+    outputs,
+    fn(output) { quantity_of(output.value, own_hash, token) > 0 },
+  )
   expect cont.address == own_output.address
   expect cont.reference_script == None
   let new_datum: Data = StreamDatum { ..datum, withdrawn: new_withdrawn }
@@ -338,7 +387,12 @@ fn validate_claim(
 
   // I3/I5 — exact conservation: the continuation holds the input minus exactly
   // `delta` of the streamed asset. No more leaves, no junk gets in.
-  cont.value == add(own_output.value, datum.asset_policy, datum.asset_name, -delta)
+  cont.value == add(
+    own_output.value,
+    datum.asset_policy,
+    datum.asset_name,
+    -delta,
+  )
 }
 
 /// Cancel: the sender closes the stream. The recipient must receive everything
@@ -349,9 +403,16 @@ fn validate_cancel(
   token: AssetName,
   tx: Transaction,
 ) -> Bool {
-  let
-    Transaction { outputs, mint, validity_range, extra_signatories, withdrawals, .. }
-  = tx
+  let  
+      Transaction {
+        outputs,
+        mint,
+        validity_range,
+        extra_signatories,
+        withdrawals,
+        ..
+      }
+    = tx
 
   // I4 — only the sender may cancel.
   expect
@@ -430,7 +491,10 @@ fn stream_utxo(datum: StreamDatum) -> Output {
 }
 
 fn stream_input(datum: StreamDatum) -> Input {
-  Input { output_reference: mock_output_reference(0), output: stream_utxo(datum) }
+  Input {
+    output_reference: mock_output_reference(0),
+    output: stream_utxo(datum),
+  }
 }
 
 fn pay(addr: Address, lovelace: Int) -> Output {
@@ -455,7 +519,11 @@ fn run_mint(redeemer: MintAction, tx: Transaction) -> Bool {
   )
 }
 
-fn run_spend(datum: StreamDatum, redeemer: StreamAction, tx: Transaction) -> Bool {
+fn run_spend(
+  datum: StreamDatum,
+  redeemer: StreamAction,
+  tx: Transaction,
+) -> Bool {
   stream.spend(
     test_settings_policy,
     test_settings_token_name,
@@ -490,20 +558,22 @@ test create_ok() {
 
 test create_token_stream_ok() {
   let usd = #"55555555555555555555555555555555555555555555555555555555"
-  let datum =
-    StreamDatum { ..base_datum(), asset_policy: usd, asset_name: "USDM" }
+  let datum = StreamDatum {
+    ..base_datum(),
+    asset_policy: usd,
+    asset_name: "USDM",
+  }
   let fee = creation_fee(datum.total, fee_bps)
-  let tx =
-    Transaction {
-      ..create_tx(datum),
-      outputs: [
-        stream_utxo(datum),
-        Output {
-          ..pay(treasury_address(), 1_500_000),
-          value: from_lovelace(1_500_000) |> add(usd, "USDM", fee),
-        },
-      ],
-    }
+  let tx = Transaction {
+    ..create_tx(datum),
+    outputs: [
+      stream_utxo(datum),
+      Output {
+        ..pay(treasury_address(), 1_500_000),
+        value: from_lovelace(1_500_000) |> add(usd, "USDM", fee),
+      },
+    ],
+  }
   run_mint(Create { seed: seed_ref }, tx)
 }
 
@@ -524,39 +594,35 @@ test create_fails_without_settings() fail {
 test create_fails_when_fee_above_cap() fail {
   // Governance sets a 50% fee: creation is refused, whatever the treasury gets.
   let datum = base_datum()
-  let tx =
-    Transaction {
-      ..create_tx(datum),
-      outputs: [stream_utxo(datum), pay(treasury_address(), 500_000_000)],
-    }
-      |> with_settings(False, 5_000)
+  let tx = Transaction {
+    ..create_tx(datum),
+    outputs: [stream_utxo(datum), pay(treasury_address(), 500_000_000)],
+  }
+    |> with_settings(False, 5_000)
   run_mint(Create { seed: seed_ref }, tx)
 }
 
 test create_fails_without_seed() fail {
-  let tx =
-    Transaction {
-      ..create_tx(base_datum()),
-      inputs: [wallet_input(6, sender_address(), 2_000_000_000)],
-    }
+  let tx = Transaction {
+    ..create_tx(base_datum()),
+    inputs: [wallet_input(6, sender_address(), 2_000_000_000)],
+  }
   run_mint(Create { seed: seed_ref }, tx)
 }
 
 test create_fails_with_wrong_token_name() fail {
-  let tx =
-    Transaction {
-      ..create_tx(base_datum()),
-      mint: from_asset(test_stream_hash, "free-money", 1),
-    }
+  let tx = Transaction {
+    ..create_tx(base_datum()),
+    mint: from_asset(test_stream_hash, "free-money", 1),
+  }
   run_mint(Create { seed: seed_ref }, tx)
 }
 
 test create_fails_minting_two_tokens() fail {
-  let tx =
-    Transaction {
-      ..create_tx(base_datum()),
-      mint: from_asset(test_stream_hash, token(), 2),
-    }
+  let tx = Transaction {
+    ..create_tx(base_datum()),
+    mint: from_asset(test_stream_hash, token(), 2),
+  }
   run_mint(Create { seed: seed_ref }, tx)
 }
 
@@ -574,40 +640,37 @@ test create_fails_when_end_not_after_start() fail {
 test create_fails_when_underfunded() fail {
   // The datum promises 1,000 ADA but the UTxO only holds 500.
   let datum = base_datum()
-  let tx =
-    Transaction {
-      ..create_tx(datum),
-      outputs: [
-        Output {
-          ..stream_utxo(datum),
-          value: stream_value(datum, test_stream_hash, token(), 500_000_000),
-        },
-        pay(treasury_address(), creation_fee(datum.total, fee_bps)),
-      ],
-    }
+  let tx = Transaction {
+    ..create_tx(datum),
+    outputs: [
+      Output {
+        ..stream_utxo(datum),
+        value: stream_value(datum, test_stream_hash, token(), 500_000_000),
+      },
+      pay(treasury_address(), creation_fee(datum.total, fee_bps)),
+    ],
+  }
   run_mint(Create { seed: seed_ref }, tx)
 }
 
 test create_fails_when_fee_underpaid() fail {
   let datum = base_datum()
-  let tx =
-    Transaction {
-      ..create_tx(datum),
-      outputs: [stream_utxo(datum), pay(treasury_address(), 2_999_999)],
-    }
+  let tx = Transaction {
+    ..create_tx(datum),
+    outputs: [stream_utxo(datum), pay(treasury_address(), 2_999_999)],
+  }
   run_mint(Create { seed: seed_ref }, tx)
 }
 
 test create_fails_when_output_not_at_script() fail {
   let datum = base_datum()
-  let tx =
-    Transaction {
-      ..create_tx(datum),
-      outputs: [
-        Output { ..stream_utxo(datum), address: key_address(attacker_pkh) },
-        pay(treasury_address(), creation_fee(datum.total, fee_bps)),
-      ],
-    }
+  let tx = Transaction {
+    ..create_tx(datum),
+    outputs: [
+      Output { ..stream_utxo(datum), address: key_address(attacker_pkh) },
+      pay(treasury_address(), creation_fee(datum.total, fee_bps)),
+    ],
+  }
   run_mint(Create { seed: seed_ref }, tx)
 }
 
@@ -650,14 +713,81 @@ test claim_midway_ok() {
 
 test claim_second_time_ok() {
   let datum = StreamDatum { ..base_datum(), withdrawn: 500_000_000 }
-  run_spend(datum, Claim, claim_tx(datum, 1_750_000, 750_000_000, recipient_pkh))
+  run_spend(
+    datum,
+    Claim,
+    claim_tx(datum, 1_750_000, 750_000_000, recipient_pkh),
+  )
 }
 
-test claim_final_is_exact() {
-  // After `end` the recipient takes exactly what is left; the UTxO keeps only
-  // the deposit and the NFT, ready for the sender to close it.
+/// The claim that takes the last of the total: NFT burned, deposit to sender.
+fn final_claim_tx(
+  datum: StreamDatum,
+  now: Int,
+  to_sender: Int,
+  burn: Int,
+) -> Transaction {
+  Transaction {
+    ..placeholder,
+    inputs: [stream_input(datum)],
+    outputs: [
+      pay(recipient_address(), datum.total - datum.withdrawn),
+      pay(sender_address(), to_sender),
+    ],
+    mint: from_asset(test_stream_hash, token(), burn),
+    validity_range: interval.between(now, now + 60_000),
+    extra_signatories: [recipient_pkh],
+  }
+    |> with_settings(False, fee_bps)
+}
+
+test claim_final_closes_stream() {
+  // After `end` the recipient takes exactly what is left and the stream
+  // closes in the same tx: NFT burned, deposit back to the sender.
   let datum = StreamDatum { ..base_datum(), withdrawn: 999_999_999 }
-  run_spend(datum, Claim, claim_tx(datum, 9_000_000, 1_000_000_000, recipient_pkh))
+  run_spend(datum, Claim, final_claim_tx(datum, 9_000_000, datum.deposit, -1))
+}
+
+test claim_final_whole_stream_at_once() {
+  run_spend(
+    base_datum(),
+    Claim,
+    final_claim_tx(base_datum(), 2_000_000, 2_000_000, -1),
+  )
+}
+
+test claim_final_fails_without_burning_nft() fail {
+  let datum = StreamDatum { ..base_datum(), withdrawn: 999_999_999 }
+  run_spend(datum, Claim, final_claim_tx(datum, 9_000_000, datum.deposit, 0))
+}
+
+test claim_final_fails_when_deposit_kept() fail {
+  // The recipient may not pocket the sender's deposit.
+  let datum = StreamDatum { ..base_datum(), withdrawn: 999_999_999 }
+  run_spend(
+    datum,
+    Claim,
+    final_claim_tx(datum, 9_000_000, datum.deposit - 1, -1),
+  )
+}
+
+test claim_final_fails_with_continuation() fail {
+  // The old shape (deposit-only continuation, no burn) is no longer valid.
+  let datum = StreamDatum { ..base_datum(), withdrawn: 999_999_999 }
+  run_spend(
+    datum,
+    Claim,
+    claim_tx(datum, 9_000_000, 1_000_000_000, recipient_pkh),
+  )
+}
+
+test claim_partial_fails_when_burning() fail {
+  let tx = claim_tx(base_datum(), 1_500_000, 500_000_000, recipient_pkh)
+  run_spend(
+    base_datum(),
+    Claim,
+    Transaction { ..tx, mint: from_asset(test_stream_hash, token(), -1) },
+  )
 }
 
 test claim_rounds_down() {
@@ -686,7 +816,11 @@ test claim_fails_taking_more_than_accrued() fail {
 
 test claim_fails_before_start() fail {
   // Nothing has accrued: delta would be 0.
-  run_spend(base_datum(), Claim, claim_tx(base_datum(), 900_000, 0, recipient_pkh))
+  run_spend(
+    base_datum(),
+    Claim,
+    claim_tx(base_datum(), 900_000, 0, recipient_pkh),
+  )
 }
 
 test claim_fails_when_claiming_the_future() fail {
@@ -718,7 +852,11 @@ test claim_fails_by_sender() fail {
 test claim_fails_twice_at_same_time() fail {
   // Double claim: everything accrued at 1_500_000 was already withdrawn.
   let datum = StreamDatum { ..base_datum(), withdrawn: 500_000_000 }
-  run_spend(datum, Claim, claim_tx(datum, 1_500_000, 500_000_000, recipient_pkh))
+  run_spend(
+    datum,
+    Claim,
+    claim_tx(datum, 1_500_000, 500_000_000, recipient_pkh),
+  )
 }
 
 test claim_fails_when_paused() fail {
@@ -731,21 +869,19 @@ test claim_fails_when_paused() fail {
 }
 
 test claim_fails_with_infinite_lower_bound() fail {
-  let tx =
-    Transaction {
-      ..claim_tx(base_datum(), 1_500_000, 500_000_000, recipient_pkh),
-      validity_range: interval.before(1_600_000),
-    }
+  let tx = Transaction {
+    ..claim_tx(base_datum(), 1_500_000, 500_000_000, recipient_pkh),
+    validity_range: interval.before(1_600_000),
+  }
   run_spend(base_datum(), Claim, tx)
 }
 
 test claim_fails_without_continuing_output() fail {
   // Take the whole UTxO midway.
-  let tx =
-    Transaction {
-      ..claim_tx(base_datum(), 1_500_000, 500_000_000, recipient_pkh),
-      outputs: [pay(recipient_address(), 1_002_000_000)],
-    }
+  let tx = Transaction {
+    ..claim_tx(base_datum(), 1_500_000, 500_000_000, recipient_pkh),
+    outputs: [pay(recipient_address(), 1_002_000_000)],
+  }
   run_spend(base_datum(), Claim, tx)
 }
 
@@ -753,17 +889,16 @@ test claim_fails_when_continuation_changes_stake_credential() fail {
   // Same payment credential, attacker's stake key: the classic "twin" output.
   let datum = base_datum()
   let next = StreamDatum { ..datum, withdrawn: 500_000_000 }
-  let tx =
-    Transaction {
-      ..claim_tx(datum, 1_500_000, 500_000_000, recipient_pkh),
-      outputs: [
-        Output {
-          ..stream_utxo(next),
-          address: stream_address_with_stake(stake_pkh),
-        },
-        pay(recipient_address(), 500_000_000),
-      ],
-    }
+  let tx = Transaction {
+    ..claim_tx(datum, 1_500_000, 500_000_000, recipient_pkh),
+    outputs: [
+      Output {
+        ..stream_utxo(next),
+        address: stream_address_with_stake(stake_pkh),
+      },
+      pay(recipient_address(), 500_000_000),
+    ],
+  }
   run_spend(datum, Claim, tx)
 }
 
@@ -771,16 +906,18 @@ test claim_fails_when_datum_is_tampered() fail {
   // The recipient tries to move `end` earlier to speed up the stream.
   let datum = base_datum()
   let honest = stream_utxo(StreamDatum { ..datum, withdrawn: 500_000_000 })
-  let tampered: Data =
-    StreamDatum { ..datum, withdrawn: 500_000_000, end: 1_600_000 }
-  let tx =
-    Transaction {
-      ..claim_tx(datum, 1_500_000, 500_000_000, recipient_pkh),
-      outputs: [
-        Output { ..honest, datum: InlineDatum(tampered) },
-        pay(recipient_address(), 500_000_000),
-      ],
-    }
+  let tampered: Data = StreamDatum {
+    ..datum,
+    withdrawn: 500_000_000,
+    end: 1_600_000,
+  }
+  let tx = Transaction {
+    ..claim_tx(datum, 1_500_000, 500_000_000, recipient_pkh),
+    outputs: [
+      Output { ..honest, datum: InlineDatum(tampered) },
+      pay(recipient_address(), 500_000_000),
+    ],
+  }
   run_spend(datum, Claim, tx)
 }
 
@@ -788,25 +925,23 @@ test claim_fails_when_junk_token_is_added() fail {
   // Exact value: nothing can be pushed into the stream UTxO.
   let datum = base_datum()
   let next = stream_utxo(StreamDatum { ..datum, withdrawn: 500_000_000 })
-  let tx =
-    Transaction {
-      ..claim_tx(datum, 1_500_000, 500_000_000, recipient_pkh),
-      outputs: [
-        Output { ..next, value: next.value |> add(#"99", "junk", 1) },
-        pay(recipient_address(), 500_000_000),
-      ],
-    }
+  let tx = Transaction {
+    ..claim_tx(datum, 1_500_000, 500_000_000, recipient_pkh),
+    outputs: [
+      Output { ..next, value: next.value |> add(#"99", "junk", 1) },
+      pay(recipient_address(), 500_000_000),
+    ],
+  }
   run_spend(datum, Claim, tx)
 }
 
 test claim_fails_with_two_streams_in_one_tx() fail {
   // Double satisfaction: two streams spent together.
   let datum = base_datum()
-  let other =
-    Input {
-      output_reference: mock_output_reference(1),
-      output: stream_utxo(datum),
-    }
+  let other = Input {
+    output_reference: mock_output_reference(1),
+    output: stream_utxo(datum),
+  }
   let tx = claim_tx(datum, 1_500_000, 500_000_000, recipient_pkh)
   run_spend(
     datum,
@@ -819,24 +954,19 @@ test claim_fails_on_fake_utxo_without_nft() fail {
   // Someone sends ADA with a forged datum to the script address. Without the
   // stream NFT it is not a stream and cannot be claimed.
   let datum = base_datum()
-  let fake =
-    Input {
-      output_reference: mock_output_reference(0),
-      output: Output {
-        ..stream_utxo(datum),
-        value: from_lovelace(1_002_000_000),
-      },
-    }
+  let fake = Input {
+    output_reference: mock_output_reference(0),
+    output: Output { ..stream_utxo(datum), value: from_lovelace(1_002_000_000) },
+  }
   let tx = claim_tx(datum, 1_500_000, 500_000_000, recipient_pkh)
   run_spend(datum, Claim, Transaction { ..tx, inputs: [fake] })
 }
 
 test claim_fails_when_minting_stream_tokens() fail {
-  let tx =
-    Transaction {
-      ..claim_tx(base_datum(), 1_500_000, 500_000_000, recipient_pkh),
-      mint: from_asset(test_stream_hash, "extra", 1),
-    }
+  let tx = Transaction {
+    ..claim_tx(base_datum(), 1_500_000, 500_000_000, recipient_pkh),
+    mint: from_asset(test_stream_hash, "extra", 1),
+  }
   run_spend(base_datum(), Claim, tx)
 }
 
@@ -884,7 +1014,11 @@ test cancel_after_partial_claim_ok() {
 }
 
 test cancel_before_start_refunds_everything() {
-  run_spend(base_datum(), Cancel, cancel_tx(base_datum(), 0, 900_000, 0, sender_pkh))
+  run_spend(
+    base_datum(),
+    Cancel,
+    cancel_tx(base_datum(), 0, 900_000, 0, sender_pkh),
+  )
 }
 
 test cancel_works_while_paused() {
@@ -938,27 +1072,28 @@ test cancel_fails_when_backdated() fail {
 }
 
 test cancel_fails_with_infinite_upper_bound() fail {
-  let tx =
-    Transaction {
-      ..cancel_tx(base_datum(), 1_400_000, 1_500_000, 500_000_000, sender_pkh),
-      validity_range: interval.after(1_400_000),
-    }
+  let tx = Transaction {
+    ..cancel_tx(base_datum(), 1_400_000, 1_500_000, 500_000_000, sender_pkh),
+    validity_range: interval.after(1_400_000),
+  }
   run_spend(base_datum(), Cancel, tx)
 }
 
 test cancel_fails_without_burning_nft() fail {
-  let tx =
-    Transaction {
-      ..cancel_tx(base_datum(), 1_400_000, 1_500_000, 500_000_000, sender_pkh),
-      mint: assets.zero,
-    }
+  let tx = Transaction {
+    ..cancel_tx(base_datum(), 1_400_000, 1_500_000, 500_000_000, sender_pkh),
+    mint: assets.zero,
+  }
   run_spend(base_datum(), Cancel, tx)
 }
 
 test close_fails_when_minting() fail {
   run_mint(
     Close,
-    Transaction { ..placeholder, mint: from_asset(test_stream_hash, token(), 1) },
+    Transaction {
+      ..placeholder,
+      mint: from_asset(test_stream_hash, token(), 1),
+    },
   )
 }
 
@@ -966,10 +1101,13 @@ test close_fails_when_minting() fail {
 
 test accrued_is_bounded_and_monotonic() {
   let total = 1_000_000_007
-  let points =
-    [0, 999_999, 1_000_000, 1_000_001, 1_333_333, 1_999_999, 2_000_000, 5_000_000]
-  let values =
-    list.map(points, fn(t) { accrued(total, 1_000_000, 2_000_000, t) })
+  let points = [
+    0, 999_999, 1_000_000, 1_000_001, 1_333_333, 1_999_999, 2_000_000, 5_000_000,
+  ]
+  let values = list.map(
+    points,
+    fn(t) { accrued(total, 1_000_000, 2_000_000, t) },
+  )
   and {
     list.all(values, fn(v) { v >= 0 && v <= total }),
     is_sorted(values),

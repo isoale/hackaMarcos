@@ -26,7 +26,7 @@ export type CaudalDeployment = {
 
 /** Defaults for a new deployment. */
 export const DEFAULT_MAX_FEE_BPS = 100; // 1 %
-export const DEFAULT_MIN_DEPOSIT = 2_000_000n; // 2 ADA
+export const DEFAULT_MIN_DEPOSIT = 3_000_000n; // 3 ADA: keeps every continuation above min-ADA (spec §4 Claim)
 
 /** The `stream` validator parameters of a deployment. */
 export function caudalParamsFor(deployment: CaudalDeployment, networkId: number): CaudalParams {

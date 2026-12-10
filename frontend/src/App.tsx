@@ -330,7 +330,9 @@ function Dashboard({ provider }: { provider: Provider }) {
           if (!current.has(id)) {
             note(
               "close",
-              `Stream cancelado: ${name(s.datum.sender)} cerró el pago a ${name(s.datum.recipient)}; lo ganado fue al trabajador`,
+              Date.now() >= s.datum.end
+                ? `Stream completado: ${name(s.datum.recipient)} recibió los ${formatAda(s.datum.total, 2)} ADA y el depósito volvió a ${name(s.datum.sender)}`
+                : `Stream cancelado: ${name(s.datum.sender)} cerró el pago a ${name(s.datum.recipient)}; lo ganado fue al trabajador`,
             );
           }
         }
@@ -1193,7 +1195,13 @@ function StreamCard({
       const tx = await signAndSubmit(built);
       step("esperando confirmación en la cadena");
       await waitForTx(session.provider, tx);
-      note("mine", `Cobraste ${formatAda(amount, 2)} ADA de ${nameOf(d.sender)}`, tx);
+      note(
+        "mine",
+        amount + d.withdrawn === d.total
+          ? `Cobraste los últimos ${formatAda(amount, 2)} ADA: stream completado y cerrado`
+          : `Cobraste ${formatAda(amount, 2)} ADA de ${nameOf(d.sender)}`,
+        tx,
+      );
     });
 
   const cancel = () =>

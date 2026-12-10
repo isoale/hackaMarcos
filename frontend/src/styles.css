@@ -251,3 +251,36 @@ input.valid { border-color: #2a5a40; }
 .side .book { margin: 2px 0 2px; }
 .side .row.nowrap select { flex: 0 0 82px; width: 82px; }
 .side .row.nowrap input { flex: 1; }
+
+/* ------------------------------------------------------------- tablet/mobile */
+@media (max-width: 1150px) {
+  .body { grid-template-columns: minmax(0, 1fr); }
+  .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .side, .scroll { overflow: visible; }
+  .activity .scroll { max-height: 320px; overflow: auto; }
+}
+@media (max-width: 720px) {
+  .app { padding: 10px; gap: 10px; }
+  .brand .muted { display: none; }
+  .topbar { gap: 8px; }
+  .chips { flex-wrap: wrap; }
+  .who { margin-left: 0; width: 100%; flex-wrap: wrap; }
+  .who .seg { flex: 1; }
+  .who .seg button { flex: 1; padding: 8px 6px; }
+  .wallet { flex: 1; min-width: 0; }
+  .wallet small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: block; }
+  .kpi { padding: 10px 12px; }
+  .kpi b { font-size: 18px; }
+  .kpis .kpi:first-child { grid-column: 1 / -1; }
+  .grid-streams { grid-template-columns: minmax(0, 1fr); }
+  .stream-foot { flex-wrap: wrap; gap: 8px; }
+  .hero-amount { font-size: 30px; }
+  .toasts { left: 10px; right: 10px; bottom: 10px; max-width: none; align-items: stretch; }
+  input, select, button { font-size: 16px; } /* no zoom-on-focus on iOS */
+  .seg.small button { font-size: 13px; }
+}
+@media (max-width: 720px) {
+  .who .seg { flex: 1 1 calc(100% - 52px); }
+  .who > * { min-width: 0; }
+  .wallet { flex: 1 1 0; }
+}

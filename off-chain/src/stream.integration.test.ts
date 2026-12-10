@@ -65,7 +65,7 @@ async function lovelaceOf(provider: YaciProvider, address: string): Promise<bigi
 }
 
 (canRun ? describe : describe.skip)("Caudal on a Yaci devnet", () => {
-  it("streams, claims, pauses, and cancels", async () => {
+  it("streams, claims, closes on the final claim, pauses, and cancels", async () => {
     const provider = new YaciProvider(indexerUrl, adminUrl);
 
     // Three throwaway wallets, funded from the faucet (amounts in ADA).
@@ -123,7 +123,7 @@ async function lovelaceOf(provider: YaciProvider, address: string): Promise<bigi
       settings: launch.deployment,
       treasury: stranger.address, // any address: we check it receives the fee
       maxFeeBps: 100,
-      minDeposit: "2000000",
+      minDeposit: "3000000",
     };
     const params = caudalParamsFor(deployment, 0);
     const as = (wallet: MeshWallet) => new CaudalContract({ provider, network, wallet, params });
@@ -171,6 +171,33 @@ async function lovelaceOf(provider: YaciProvider, address: string): Promise<bigi
       (s) => s !== undefined && s.datum.withdrawn === amount,
     );
     expect(afterClaim!.datum.withdrawn).toBe(amount);
+
+    // --- A short stream claimed after it ends: the final claim closes it in
+    // one tx (NFT burned) and the employer gets the deposit back.
+    const shortStart = await chainTime(provider);
+    const { built: createShort, id: shortId } = await employerCaudal.createStream({
+      recipient: worker.address,
+      total: 5_000_000n,
+      start: shortStart,
+      end: shortStart + 15_000,
+    });
+    await waitForTx(provider, await signAndSubmit(createShort));
+    const short = await poll(
+      () => workerCaudal.getStream(shortId),
+      (s) => s !== undefined,
+    );
+    await waitUntil(provider, short!.datum.end + 1_000);
+    const employerBeforeFinal = await lovelaceOf(provider, employer.address);
+    const { built: finalClaim, amount: finalAmount } = await workerCaudal.claim(short!);
+    expect(finalAmount).toBe(5_000_000n);
+    await waitForTx(provider, await signAndSubmit(finalClaim));
+    await poll(
+      () => workerCaudal.listStreams(),
+      (s) => !s.some((x) => x.id === shortId),
+    );
+    expect((await lovelaceOf(provider, employer.address)) - employerBeforeFinal).toBe(
+      short!.datum.deposit,
+    );
 
     // --- Pause: claims are refused, Cancel still works.
     const proposal = await settings.proposePaused(true);

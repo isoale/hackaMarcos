@@ -93,8 +93,8 @@ export function setDemoMnemonic(role: DemoRole, words: string[]) {
 }
 
 /**
- * Devnet demo wallets are derived from the deployment itself, so every browser
- * pointed at the same devnet gets the same Empleador and Trabajador: a stream
+ * Devnet demo wallets come from a fixed seed, so every browser pointed at a
+ * devnet gets the same Empleador and Trabajador: a stream
  * opened in one tab can be claimed in another. These keys are public by
  * construction and only ever used on the local devnet (the admin key is not
  * derived: it is imported from off-chain/.env.local).
@@ -102,7 +102,8 @@ export function setDemoMnemonic(role: DemoRole, words: string[]) {
 export function ensureDemoMnemonic(role: DemoRole): string[] {
   const deployment = loadDeployment();
   if (NETWORK === "devnet" && deployment && role !== "admin") {
-    const seed = `caudal-devnet-demo:${deployment.derived?.streamPolicyId ?? deployment.settings.seedUtxo.txHash}:${role}`;
+    // Fixed seed: the same wallets survive a redeploy or a devnet reset.
+    const seed = `caudal-devnet-demo:${role}`;
     const entropy = bytesToHex(sha256(new TextEncoder().encode(seed)));
     const words = entropyToMnemonic(entropy).split(" ");
     setDemoMnemonic(role, words);

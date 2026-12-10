@@ -392,6 +392,32 @@ export class CaudalContract {
 
     const settingsUtxo = (await this.settings()).utxo;
     const unit = assetUnit(datum);
+
+    if (newWithdrawn === datum.total) {
+      // Final claim: the stream closes in this tx. NFT burned, the recipient
+      // takes the rest (as change of the payer = recipient) and the sender
+      // gets the deposit back.
+      const parts: PartEntry[] = [
+        spend.plutus({
+          utxo,
+          script: this.script,
+          redeemer: { data: mConStr0([]) }, // Claim
+          label: "stream",
+        }),
+        mint.plutus({
+          script: this.script,
+          redeemer: { data: mConStr1([]) }, // Close
+          assets: { [stream.id]: -1n },
+        }),
+        output({ address: datum.sender, value: { lovelace: datum.deposit }, label: "deposit" }),
+        referenceInput({ utxo: settingsUtxo, label: "settings" }),
+        validity({ from: at, until: at + TX_TTL_MS }),
+        guard.pubKey({ address: datum.recipient }),
+      ];
+      const built = await this.builder.build(parts, { payer: this.wallet });
+      return { built, amount };
+    }
+
     const value = valueOf(utxo);
     value[unit] = (value[unit] ?? 0n) - amount;
     if (value[unit] === 0n && unit !== "lovelace") delete value[unit];

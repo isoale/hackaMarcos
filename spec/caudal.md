@@ -128,14 +128,27 @@ Rules (with `now` = the **finite lower bound** of the validity range):
 2. `pause_protocol = False`.
 3. The recipient's payment credential authorizes the transaction.
 4. `delta = accrued(now) - withdrawn > 0`.
-5. No stream NFT is minted or burned.
-6. Exactly one output holds the stream NFT. It is at the **same full address**
+5. **Partial claim** (`accrued(now) < total`): no stream NFT is minted or
+   burned, and rule 6 applies.
+   **Final claim** (`accrued(now) = total`): the stream closes in the same
+   transaction. The stream NFT is burned (exactly `-1` of this stream's token)
+   and an output at the sender's address holds at least `deposit` lovelace.
+   No continuing output is needed (I13).
+6. (Partial claim) Exactly one output holds the stream NFT. It is at the **same full address**
    (payment and stake credential), has no reference script, its datum equals
    the input datum with only `withdrawn := accrued(now)`, and its value is
    **exactly** the input value minus `delta` of the streamed asset.
 
 The ledger rejects a transaction before its lower bound, so the recipient can
 never claim "from the future".
+
+Why the final claim closes the stream: a continuation holding only the deposit
+and the NFT can fall under the ledger's min-ADA (the inline datum carries two
+full addresses), which would make the last claim impossible to build. Closing
+on the final claim also saves the sender a second transaction. For the same
+reason the default `min_deposit` is 3 ADA, so a partial claim near the end,
+whose continuation holds `deposit` plus a few lovelace, always stays above
+min-ADA.
 
 ### Cancel (spend `Cancel` + mint `Close`)
 
@@ -154,8 +167,9 @@ Rules (with `now` = the **finite upper bound** of the validity range):
 Using the upper bound is deliberate: the ledger rejects a transaction after its
 upper bound, so `now` is never earlier than real time and the sender cannot
 backdate a cancellation to pay less. (The sender may choose a later upper
-bound, which only pays the recipient more.) After `end`, Cancel is also how a
-completed stream is closed to recover the deposit.
+bound, which only pays the recipient more.) A stream that was never claimed after
+`end` can still be closed by the sender with Cancel, which pays the recipient
+everything; normally the recipient's final claim closes it.
 
 ## 5. Pause
 
@@ -181,6 +195,7 @@ read Settings, so it works if the Settings UTxO is ever unavailable.
 | I10 | Pause respected: no Create or Claim while paused; Cancel always available. | Create rule 1, Claim rule 2, §5 |
 | I11 | Governance cannot set a fee above `max_fee_bps`. | Create rule 1 |
 | I12 | The creation fee reaches the treasury. | Create rule 5 |
+| I13 | The final claim closes the stream: NFT burned, deposit back to the sender. | Claim rule 5 |
 
 Each invariant has negative tests in `caudal.ak` (`create_fails_*`,
 `claim_fails_*`, `cancel_fails_*`).
