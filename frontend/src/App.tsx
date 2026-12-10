@@ -484,9 +484,7 @@ function Dashboard({
   const [demoBook, setDemoBook] = useState<Contact[]>([]);
   const [contacts, setContacts] = useState<Contact[]>(loadContacts);
   const [now, setNow] = useState(Date.now());
-  const [filter, setFilter] = useState<"role" | "all">("role");
   const [viewSel, setViewSel] = useState<DemoRole>(access.role);
-  useEffect(() => setFilter("role"), [role, viewSel]);
   const [lastSync, setLastSync] = useState<number | null>(null);
   const [browserAlerts, setBrowserAlerts] = useState(
     () =>
@@ -913,7 +911,8 @@ function Dashboard({
       : view === "employer"
         ? paymentKeyHash(st.datum.sender) === pkh
         : true;
-  const visible = (filter === "role" ? streams.filter(isMineFor) : streams)
+  // Employer and worker see only their own streams; the admin sees them all.
+  const visible = (view !== "admin" ? streams.filter(isMineFor) : streams)
     .slice()
     .sort((a, b) => {
       const ma = isMineFor(a) ? 1 : 0;
@@ -1255,7 +1254,10 @@ function Dashboard({
               session={session}
               config={config}
               balance={balance}
-              book={book}
+              // Only people you could pay: never yourself or the admin.
+              book={book.filter(
+                (c) => paymentKeyHash(c.address) !== session.pkh && c.name !== "Admin",
+              )}
               disabled={!!busy}
               onFaucet={NETWORK === "devnet" ? faucet : undefined}
               onContacts={setContacts}
@@ -1305,29 +1307,13 @@ function Dashboard({
             <>
               <div className="panel-head">
                 <h3>
-                  {filter === "role" ? streamsTitle : "Todos los streams"}
+                  {streamsTitle} ({view === "admin" ? streams.length : roleCount})
                 </h3>
-                <div className="seg small">
-                  {view !== "admin" && (
-                    <button
-                      className={filter === "role" ? "on" : ""}
-                      onClick={() => setFilter("role")}
-                    >
-                      {view === "worker" ? "Me pagan" : "Pago yo"} ({roleCount})
-                    </button>
-                  )}
-                  <button
-                    className={filter === "all" || view === "admin" ? "on" : ""}
-                    onClick={() => setFilter("all")}
-                  >
-                    Todos ({streams.length})
-                  </button>
-                </div>
               </div>
               <div className="scroll grid-streams">
                 {visible.length === 0 && (
                   <div className="empty">
-                    {view === "worker" && filter === "role" ? (
+                    {view === "worker" ? (
                       <>
                         <p>Todavía nadie te paga con esta billetera.</p>
                         <ol className="muted small">
@@ -2295,7 +2281,8 @@ function HistoryPanel({
   mineDefault: boolean;
 }) {
   const [kind, setKind] = useState<HistoryKind | "all">("all");
-  const [mine, setMine] = useState(mineDefault);
+  // Employer and worker see only their own movements; the admin sees all.
+  const mine = mineDefault;
   const [q, setQ] = useState("");
   const rows = events
     .filter((e) => kind === "all" || e.kind === kind)
@@ -2359,6 +2346,11 @@ function HistoryPanel({
 
   return (
     <>
+      <p className="small muted history-scope">
+        {mine
+          ? "Ves solo los movimientos de tu billetera. Ojo: la cadena es pública, así que cualquiera puede consultar estas transacciones en un explorador."
+          : "Vista de admin: todos los movimientos del protocolo."}
+      </p>
       <div className="panel-head filters">
         <select
           value={kind}
@@ -2370,14 +2362,6 @@ function HistoryPanel({
           <option value="complete">Completados</option>
           <option value="cancel">Cancelados</option>
         </select>
-        <label className="check">
-          <input
-            type="checkbox"
-            checked={mine}
-            onChange={(e) => setMine(e.target.checked)}
-          />{" "}
-          solo míos
-        </label>
         <input
           placeholder="buscar nombre, stream o tx"
           value={q}

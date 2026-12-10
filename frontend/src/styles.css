@@ -435,3 +435,4 @@ a.brand { color: inherit; text-decoration: none; }
 .app { background: radial-gradient(1200px 600px at 100% -20%, rgba(124, 58, 237, 0.14), transparent 60%), var(--bg); }
 .enter-role.on { border-color: #818cf8; box-shadow: 0 0 0 1px #818cf8 inset, 0 20px 50px -30px rgba(79, 70, 229, 0.8); }
 .tabs button.on { border-bottom-color: #818cf8; }
+.history-scope { margin: 0 0 8px; }
