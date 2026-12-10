@@ -471,7 +471,7 @@ const fullAddr = (a: string) => <code className="addr">{a}</code>;
 const when = (ms: number) => new Date(ms).toLocaleString();
 
 /** A render bug shows a way out instead of a blank page. */
-class ErrorBoundary extends Component<
+export class ErrorBoundary extends Component<
   { children: ReactNode },
   { error: Error | null }
 > {
@@ -512,7 +512,8 @@ function Setup({ missingProvider }: { missingProvider: boolean }) {
         {missingProvider ? (
           <p>
             Para <b>{NETWORK}</b> definí <code>VITE_BLOCKFROST_PROJECT_ID</code>{" "}
-            en <code>frontend/.env.local</code>.
+            en <code>frontend/.env.local</code> (o en las variables de entorno
+            del proyecto en Vercel) y volvé a desplegar.
           </p>
         ) : (
           <>
@@ -521,6 +522,12 @@ function Setup({ missingProvider }: { missingProvider: boolean }) {
               protocolo una vez desde la terminal y recargá:
             </p>
             <pre>just -f off-chain/Justfile settings-init</pre>
+            {NETWORK === "preprod" && (
+              <p className="muted small">
+                En preprod, ese comando escribe deployments/preprod.json: hay
+                que subirlo al repo para que la versión publicada lo incluya.
+              </p>
+            )}
           </>
         )}
       </section>

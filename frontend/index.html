@@ -7,6 +7,20 @@
   </head>
   <body>
     <div id="root"></div>
+    <script>
+      // If the app bundle fails before React renders, say so instead of
+      // leaving a blank page.
+      addEventListener("error", function (e) {
+        var root = document.getElementById("root");
+        if (!root || root.childElementCount) return;
+        root.innerHTML =
+          '<div style="font-family:system-ui;max-width:560px;margin:15vh auto;padding:24px;color:#0d1b2a;background:#fff;border:1px solid #dce7e4;border-radius:16px">' +
+          "<h2 style=\"margin:0 0 8px\">Caudal no pudo arrancar</h2>" +
+          "<p>Recargá la página. Si sigue igual, abrí la consola del navegador y mandanos el error.</p>" +
+          '<pre style="white-space:pre-wrap;font-size:12px;color:#9f1239"></pre></div>';
+        root.querySelector("pre").textContent = String((e && e.message) || e);
+      });
+    </script>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

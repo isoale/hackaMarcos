@@ -34,6 +34,13 @@ export default defineConfig({
       },
     },
   },
-  build: { target: "es2022" },
+  build: {
+    target: "es2022",
+    // Mesh's CBOR dependency (@harmoniclabs/cbor) is CommonJS with circular
+    // requires (SubCborRef extends CborRef). Rollup's default hoisting breaks
+    // that order in production ("Class extends value undefined"); strict
+    // requires evaluate them lazily, like Node and the dev server do.
+    commonjsOptions: { strictRequires: true },
+  },
   optimizeDeps: { esbuildOptions: { target: "es2022" } },
 });
