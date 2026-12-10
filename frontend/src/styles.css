@@ -735,3 +735,9 @@ code.addr { word-break: break-all; font-size: 11px; color: var(--text); }
 .light .lpending { background: #fffaf0; border: 1px solid #f1d3a1; color: #7a4504; border-radius: 12px; padding: 10px 14px; }
 .light .landing-foot, .light footer { color: var(--muted); }
 .light details, .light .faq { background: #fff; border-color: var(--line); }
+
+/* ------------------------------------------------------------- demo mode */
+.demo-boot { min-height: 100vh; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; background: #f4f8f7; color: #0d1b2a; font: 16px system-ui, sans-serif; }
+.demo-boot b { font-size: 24px; color: #0f6e5c; }
+.netbadge.net-demo, .netpill.net-demo { background: #fff4e0; color: #8a4b00; border: 1px solid #f1c27d; }
+.netbanner.net-demo { background: #fff8ec; border-color: #f1d3a1; color: #5c3b07; }

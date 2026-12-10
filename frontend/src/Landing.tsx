@@ -12,7 +12,10 @@ import {
 import {
   availableCip30,
   formatAda,
+  NET_LABEL,
+  NET_NAME,
   NETWORK,
+  SIM,
   type Provider,
   historySource,
   resolveNetwork,
@@ -138,8 +141,8 @@ export function Landing({
         <a href="#top" className="lnav-brand">
           <span className="dot dot-live" /> Caudal
         </a>
-        <span className={`netbadge net-${NETWORK}`}>
-          {NETWORK.toUpperCase()}
+        <span className={`netbadge net-${SIM ? "demo" : NETWORK}`}>
+          {NET_LABEL}
         </span>
         <a href="#como">Cómo funciona</a>
         <a href="#seguridad">Seguridad</a>
@@ -153,7 +156,7 @@ export function Landing({
         <section className="lhero" id="top">
           <div>
             <p className="eyebrow">
-              Pagos por segundo sobre Cardano · {NETWORK}
+              Pagos por segundo sobre Cardano · {NET_NAME}
             </p>
             <h1>El sueldo se suelta segundo a segundo.</h1>
             <p className="lead">
@@ -193,7 +196,7 @@ export function Landing({
                   </span>
                 </div>
                 <p className="muted">
-                  Cuando una empresa abra un stream en {NETWORK}, acá vas a ver
+                  Cuando una empresa abra un stream en {NET_NAME}, acá vas a ver
                   su saldo subir segundo a segundo, leído directo de la cadena.
                 </p>
                 <a href="#/app" className="btn-primary">
@@ -202,7 +205,11 @@ export function Landing({
               </div>
             )}
             <p className="small muted lcard-foot">
-              {featured ? "Stream real, leído de la cadena ahora mismo." : ""}
+              {featured
+                ? SIM
+                  ? "Stream de ejemplo de la demo simulada (sin blockchain)."
+                  : "Stream real, leído de la cadena ahora mismo."
+                : ""}
               {error ? ` No pude leer la cadena: ${error}` : ""}
             </p>
           </div>
@@ -245,9 +252,11 @@ export function Landing({
         </section>
         <p className="small muted lpublic">
           Datos de{" "}
-          {NETWORK === "devnet"
-            ? "un devnet local (red de prueba, el ADA no tiene valor)"
-            : "Cardano Preprod (red de prueba pública)"}
+          {SIM
+            ? "una demo simulada en tu navegador (sin blockchain; el contrato real se publica en preprod en breve)"
+            : NETWORK === "devnet"
+              ? "un devnet local (red de prueba, el ADA no tiene valor)"
+              : "Cardano Preprod (red de prueba pública)"}
           . Las direcciones y los montos en Cardano son públicos: cualquiera
           puede verlos en un explorador.
         </p>
@@ -335,7 +344,7 @@ export function Landing({
                   </code>
                   .
                   {live.created != null &&
-                    ` ${live.created} streams creados en ${NETWORK}.`}
+                    ` ${live.created} streams creados en ${NET_NAME}.`}
                 </>
               ) : (
                 <>
@@ -350,7 +359,7 @@ export function Landing({
                     GitHub
                   </a>
                   . La dirección del contrato aparece acá apenas esté publicado
-                  en {NETWORK}.
+                  en {NET_NAME}.
                 </>
               )}
             </Step>
@@ -399,17 +408,19 @@ export function Landing({
               <p>
                 No hay usuario ni contraseña: la identidad es tu wallet y los
                 permisos salen de la cadena.
-                {NETWORK === "devnet"
-                  ? " En el devnet local la app trae billeteras de prueba para empresa, trabajador y admin."
-                  : " Funciona con wallets CIP-30 como Lace o Eternl."}
+                {SIM
+                  ? " Mientras tanto, la demo simulada trae billeteras de prueba para empresa, trabajador y admin."
+                  : NETWORK === "devnet"
+                    ? " En el devnet local la app trae billeteras de prueba para empresa, trabajador y admin."
+                    : " Funciona con wallets CIP-30 como Lace o Eternl."}
               </p>
             </details>
             <details>
               <summary>¿Esto ya está corriendo en Cardano?</summary>
               <p>
-                Sí: esta página lee los streams reales de {NETWORK} ahora mismo.
-                Cada número de arriba sale de la cadena, no de una base de
-                datos.
+                {SIM
+                  ? "Todavía no: el contrato está listo y probado, y se publica en Cardano Preprod en breve. Mientras tanto, la app corre como demo simulada en tu navegador, con las mismas reglas del contrato."
+                  : `Sí: esta página lee los streams reales de ${NETWORK} ahora mismo. Cada número de arriba sale de la cadena, no de una base de datos.`}
               </p>
             </details>
           </div>
@@ -449,7 +460,7 @@ export function Landing({
         </section>
       </main>
       <footer className="lfoot small muted">
-        Caudal · Cardano DevX Hackathon · {NETWORK}
+        Caudal · Cardano DevX Hackathon · {NET_NAME}
       </footer>
     </div>
   );

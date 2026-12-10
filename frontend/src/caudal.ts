@@ -23,6 +23,7 @@ import {
   koiosUrl,
   ProtocolSettings,
 } from "../../off-chain/src/index.ts";
+import { bootDemo, type DemoChain } from "./demo";
 
 // Browser wiring: which chain, which provider, which wallet. Everything that
 // builds transactions lives in ../off-chain/src and is shared with the CLI.
@@ -31,7 +32,7 @@ export type NetworkName = "devnet" | "preprod";
 
 // A local devnet only works through the Vite dev server's proxy, so a
 // production build (Vercel) defaults to preprod unless told otherwise.
-export const NETWORK: NetworkName =
+const TARGET: NetworkName =
   import.meta.env.VITE_CARDANO_NETWORK === "preprod" ||
   (import.meta.env.PROD && import.meta.env.VITE_CARDANO_NETWORK !== "devnet")
     ? "preprod"
@@ -46,16 +47,50 @@ const deploymentFiles = import.meta.glob<CaudalDeployment>(
   },
 );
 
+const fileFor = (network: NetworkName) =>
+  Object.entries(deploymentFiles).find(([path]) =>
+    path.endsWith(`/${network}.json`),
+  )?.[1] ?? null;
+
+/**
+ * Simulated demo (see demo.ts): a public network with no contract deployed
+ * yet (e.g. the published site before the preprod deploy), or VITE_DEMO=1.
+ * It switches itself off once deployments/preprod.json is committed.
+ */
+export const SIM =
+  import.meta.env.VITE_DEMO === "1" ||
+  (TARGET === "preprod" && !fileFor("preprod"));
+
+/** The demo runs with the devnet's wiring (demo wallets, faucet, clock). */
+export const NETWORK: NetworkName = SIM ? "devnet" : TARGET;
+
+/** How the network is shown to people. */
+export const NET_LABEL = SIM ? "DEMO" : NETWORK.toUpperCase();
+export const NET_NAME = SIM ? "la demo simulada" : NETWORK;
+
+let sim: { chain: DemoChain; deployment: CaudalDeployment } | null = null;
+
+/** Boot the simulated demo (no-op unless SIM). */
+export async function setupDemo(): Promise<void> {
+  if (!SIM || sim) return;
+  sim = await bootDemo({
+    words: ensureDemoMnemonic,
+    network: (chain) => resolveNetwork(chain as never),
+  });
+}
+
 export function loadDeployment(): CaudalDeployment | null {
-  const entry = Object.entries(deploymentFiles).find(([path]) =>
-    path.endsWith(`/${NETWORK}.json`),
-  );
-  return entry ? entry[1] : null;
+  if (SIM) return sim?.deployment ?? null;
+  return fileFor(NETWORK);
 }
 
 export type Provider = YaciProvider | BlockfrostProvider | KoiosProvider;
 
 export function createProvider(): Provider {
+  if (SIM) {
+    if (!sim) throw new Error("La demo no arrancó.");
+    return sim.chain as unknown as Provider;
+  }
   if (NETWORK === "devnet") {
     // Proxied by the Vite dev server (see vite.config.ts).
     return new YaciProvider(
@@ -146,7 +181,7 @@ export function ensureDemoMnemonic(role: DemoRole): string[] {
   if (NETWORK !== "devnet")
     throw new Error("Las billeteras demo solo existen en el devnet local.");
   const deployment = loadDeployment();
-  if (NETWORK === "devnet" && deployment && role !== "admin") {
+  if (!SIM && deployment && role !== "admin") {
     // Fixed seed: the same wallets survive a redeploy or a devnet reset.
     const seed = `caudal-devnet-demo:${role}`;
     const entropy = bytesToHex(sha256(new TextEncoder().encode(seed)));

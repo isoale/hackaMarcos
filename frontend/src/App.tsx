@@ -41,7 +41,9 @@ import {
   type StreamMeta,
   verifyProof,
   lovelaceBalance,
+  NET_LABEL,
   NETWORK,
+  SIM,
   openSession,
   paymentKeyHash,
   type Provider,
@@ -311,7 +313,9 @@ function Enter({ onEnter }: { onEnter: (a: Access) => void }) {
               La wallet firma cada transacción en su propia ventana; la app
               nunca ve tus palabras.
               {NETWORK === "devnet" &&
-                " Ojo: las wallets de navegador no se conectan a un devnet local; para probar acá usá las billeteras demo."}
+                (SIM
+                  ? " En la demo simulada usá las billeteras demo: las wallets reales se habilitan cuando el contrato esté en preprod."
+                  : " Ojo: las wallets de navegador no se conectan a un devnet local; para probar acá usá las billeteras demo.")}
             </p>
           </section>
 
@@ -350,7 +354,9 @@ function Enter({ onEnter }: { onEnter: (a: Access) => void }) {
 /** Network tag, always visible. */
 function NetBadge() {
   return (
-    <span className={`netbadge net-${NETWORK}`}>{NETWORK.toUpperCase()}</span>
+    <span className={`netbadge net-${SIM ? "demo" : NETWORK}`}>
+      {NET_LABEL}
+    </span>
   );
 }
 
@@ -360,9 +366,11 @@ function NetworkBanner({ scriptAddress }: { scriptAddress?: string }) {
     <div className={`netbanner net-${NETWORK}`}>
       <NetBadge />
       <span>
-        {NETWORK === "devnet"
-          ? "Red de prueba local: el ADA no tiene valor y la cadena se borra al reiniciar el devnet."
-          : "Red de prueba pública de Cardano: el ADA no tiene valor."}{" "}
+        {SIM
+          ? "DEMO simulada, sin blockchain: las transacciones se arman y el contrato las valida en tu navegador, pero no se publican. Nada tiene valor y todo se reinicia al recargar."
+          : NETWORK === "devnet"
+            ? "Red de prueba local: el ADA no tiene valor y la cadena se borra al reiniciar el devnet."
+            : "Red de prueba pública de Cardano: el ADA no tiene valor."}{" "}
         Las direcciones y los montos en Cardano son <b>públicos</b>: la app
         ordena lo que ves, pero no lo vuelve privado.
         {NETWORK === "preprod" && scriptAddress && (
@@ -1531,10 +1539,19 @@ function Dashboard({
         {/* ---------------------------------------------------------- top bar */}
         <header className="top">
           <span
-            className={`netpill net-${NETWORK}`}
+            className={`netpill net-${SIM ? "demo" : NETWORK}`}
             title="Las direcciones y los montos en Cardano son públicos"
           >
-            <i /> Red de prueba · <b>{NETWORK.toUpperCase()}</b>
+            <i />{" "}
+            {SIM ? (
+              <>
+                <b>DEMO</b> · simulado, sin blockchain
+              </>
+            ) : (
+              <>
+                Red de prueba · <b>{NET_LABEL}</b>
+              </>
+            )}
           </span>
           {config && (
             <span className={`chip ${config.paused ? "chip-danger" : ""}`}>
