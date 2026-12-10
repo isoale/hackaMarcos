@@ -1,7 +1,9 @@
 import {
   BlockfrostProvider,
   BrowserWallet,
+  checkSignature,
   customNetwork,
+  stringToHex,
   deserializeAddress,
   MeshWallet,
   type NetworkInput,
@@ -113,6 +115,138 @@ export async function cip30Wallet(name: string): Promise<BrowserWallet> {
 
 export function availableCip30() {
   return BrowserWallet.getInstalledWallets();
+}
+
+/** A bech32 Shelley address on the app's network, with a payment key. */
+export function isValidAddress(address: string): boolean {
+  const a = address.trim();
+  const prefix = NETWORK === "devnet" || NETWORK === "preprod" ? "addr_test1" : "addr1";
+  if (!a.startsWith(prefix)) return false;
+  try {
+    return deserializeAddress(a).pubKeyHash.length === 56;
+  } catch {
+    return false;
+  }
+}
+
+// ------------------------------------------------------------ address book
+
+export type Contact = { name: string; address: string };
+const CONTACTS_KEY = `caudal.${NETWORK}.contacts`;
+
+export function loadContacts(): Contact[] {
+  try {
+    return JSON.parse(localStorage.getItem(CONTACTS_KEY) ?? "[]") as Contact[];
+  } catch {
+    return [];
+  }
+}
+
+export function saveContact(contact: Contact): Contact[] {
+  const list = loadContacts().filter(
+    (c) => c.name.toLowerCase() !== contact.name.toLowerCase() && c.address !== contact.address,
+  );
+  list.push(contact);
+  localStorage.setItem(CONTACTS_KEY, JSON.stringify(list));
+  return list;
+}
+
+export function removeContact(address: string): Contact[] {
+  const list = loadContacts().filter((c) => c.address !== address);
+  localStorage.setItem(CONTACTS_KEY, JSON.stringify(list));
+  return list;
+}
+
+// ------------------------------------------------------- stream details
+// Human details of a stream (worker name, concept, company). They are NOT
+// put on-chain: the datum only holds addresses and amounts, so no personal
+// data becomes public. This demo keeps them in the browser; a product would
+// keep them in the employer's backend.
+
+export type StreamMeta = { worker?: string; concept?: string; company?: string };
+const META_KEY = `caudal.${NETWORK}.streamMeta`;
+
+export function loadStreamMeta(): Record<string, StreamMeta> {
+  try {
+    return JSON.parse(localStorage.getItem(META_KEY) ?? "{}") as Record<string, StreamMeta>;
+  } catch {
+    return {};
+  }
+}
+
+export function saveStreamMeta(id: string, meta: StreamMeta): Record<string, StreamMeta> {
+  const all = loadStreamMeta();
+  all[id] = meta;
+  localStorage.setItem(META_KEY, JSON.stringify(all));
+  return all;
+}
+
+// --------------------------------------------------- proof of control
+// A worker proves they control their address by signing a message with their
+// wallet (CIP-30 signData / CIP-8). Anyone can check the signature against the
+// address, so the employer knows the stream goes to someone who can sign for
+// it, with no KYC and nothing on-chain. Proofs are kept in this browser.
+
+export type Proof = { address: string; message: string; key: string; signature: string; at: number };
+const PROOFS_KEY = `caudal.${NETWORK}.proofs`;
+
+export function proofMessage(address: string): string {
+  return `Caudal: certifico que controlo ${address} y acepto cobrar por streaming.`;
+}
+
+export function loadProofs(): Record<string, Proof> {
+  try {
+    return JSON.parse(localStorage.getItem(PROOFS_KEY) ?? "{}") as Record<string, Proof>;
+  } catch {
+    return {};
+  }
+}
+
+export async function signProof(wallet: Wallet, address: string): Promise<Proof> {
+  const message = proofMessage(address);
+  const sig = await (
+    wallet as { signData(payload: string, address?: string): Promise<{ key: string; signature: string }> }
+  ).signData(message, address);
+  const proof: Proof = { address, message, key: sig.key, signature: sig.signature, at: Date.now() };
+  const all = loadProofs();
+  all[address] = proof;
+  localStorage.setItem(PROOFS_KEY, JSON.stringify(all));
+  return proof;
+}
+
+/** True when `proof` is a valid signature of the expected message by `address`'s key. */
+export async function verifyProof(proof: Proof | undefined, address: string): Promise<boolean> {
+  if (!proof || proof.address !== address || proof.message !== proofMessage(address)) return false;
+  const sig = { key: proof.key, signature: proof.signature };
+  try {
+    if (await checkSignature(proof.message, sig, address)) return true;
+  } catch {
+    // try the hex-encoded payload below
+  }
+  try {
+    return await checkSignature(stringToHex(proof.message), sig, address);
+  } catch {
+    return false;
+  }
+}
+
+/** Turn what a wallet or provider threw into a sentence a user can act on. */
+export function friendlyError(e: unknown): string {
+  const raw = String((e as Error)?.message ?? (e as { info?: string })?.info ?? e);
+  if (/No UTxOs found in wallet/i.test(raw))
+    return NETWORK === "devnet"
+      ? "Tu billetera no tiene ADA todavía. Tocá «+ Fondear» arriba a la derecha y probá de nuevo."
+      : "Tu billetera no tiene ADA. Cargale ADA de prueba desde el faucet de preprod.";
+  if (/insufficient|not enough|UTxO Balance/i.test(raw))
+    return "Saldo insuficiente: el monto más la comisión, el depósito y el fee de red superan lo que tenés.";
+  if (/paused/i.test(raw)) return "El protocolo está en pausa: por ahora no se pueden abrir streams ni cobrar.";
+  if (/declined|rejected by user|user canceled/i.test(raw)) return "Cancelaste la firma en la billetera.";
+  if (/bech32|invalid address|Invalid.*address/i.test(raw)) return "La dirección del trabajador no es válida.";
+  if (/Settings UTxO not found/i.test(raw))
+    return "No encuentro el protocolo en esta red. ¿Se reinició el devnet? Corré settings-init de nuevo.";
+  if (/Network Error|ECONNREFUSED|Failed to fetch/i.test(raw))
+    return "No hay conexión con la red. ¿Está corriendo `just devnet`?";
+  return raw.length > 260 ? `${raw.slice(0, 260)}…` : raw;
 }
 
 export function paymentKeyHash(address: string): string {
