@@ -10,7 +10,12 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const here = dirname(fileURLToPath(import.meta.url));
-const blueprintPath = resolve(here, "..", "..", "blueprint", "plutus.json");
+// blueprint/plutus.json is copied there by `just build` in on-chain; a fresh
+// clone (CI, Vercel) only has the committed on-chain/plutus.json.
+const blueprintPath = [
+  resolve(here, "..", "..", "blueprint", "plutus.json"),
+  resolve(here, "..", "..", "on-chain", "plutus.json"),
+].find((p) => existsSync(p)) ?? resolve(here, "..", "..", "blueprint", "plutus.json");
 const outPath = resolve(here, "..", "src", "blueprint.generated.ts");
 
 const header =

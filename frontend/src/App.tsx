@@ -245,7 +245,7 @@ const DEMO_CARD: Record<
 function Enter({ onEnter }: { onEnter: (a: Access) => void }) {
   const wallets = availableCip30();
   return (
-    <div className="enter-wrap">
+    <div className="enter-wrap light">
       <main className="enter">
         <div className="enter-top">
           <a href="#top" className="link">
@@ -625,15 +625,17 @@ function Dashboard({
       Notification.permission === "granted",
   );
   const [unseen, setUnseen] = useState(0);
-  const [center, setCenter] = useState<"streams" | "history">("streams");
-  const [right, setRight] = useState<"feed" | "log">("feed");
+  const [page, setPage] = useState<Page>("resumen");
+  const [hist, setHist] = useState<"history" | "feed" | "log">("history");
+  const [logSince, setLogSince] = useState(() => Date.now());
   const [log, setLog] = useState<LogEntry[]>(readLog);
   useEffect(() => {
     logListeners.add(setLog);
     return () => void logListeners.delete(setLog);
   }, []);
+  // Errors of this visit only (older ones stay readable in the log).
   const logErrors = log.filter(
-    (l) => l.level === "error" && Date.now() - l.at < 3_600_000,
+    (l) => l.level === "error" && l.at >= logSince,
   ).length;
   const [meta, setMeta] = useState<Record<string, StreamMeta>>(loadStreamMeta);
   const [proofs, setProofs] = useState<Record<string, Proof>>(loadProofs);
@@ -1152,24 +1154,348 @@ function Dashboard({
     ? Math.max(0, Math.round((now - lastSync) / 1000))
     : null;
 
+  const hello =
+    view === "employer"
+      ? "Empresa"
+      : view === "worker"
+        ? "Trabajador"
+        : "Admin";
+  const helloSub =
+    view === "employer"
+      ? "Administrá los pagos que fluyen en tiempo real."
+      : view === "worker"
+        ? "Mirá lo que ganás segundo a segundo y cobralo cuando quieras."
+        : "Estado del protocolo y de todos los pagos en curso.";
+  const nav: { id: Page; label: string; icon: IconName }[] = [
+    { id: "resumen", label: "Resumen", icon: "home" },
+    { id: "pagos", label: "Pagos", icon: "play" },
+    ...(view === "employer"
+      ? [
+          {
+            id: "personas" as Page,
+            label: "Trabajadores",
+            icon: "users" as IconName,
+          },
+        ]
+      : view === "worker"
+        ? [
+            {
+              id: "personas" as Page,
+              label: "Identidad",
+              icon: "user" as IconName,
+            },
+          ]
+        : []),
+    { id: "historial", label: "Historial", icon: "clock" },
+  ];
+  const modes: { id: DemoRole; label: string }[] = demo
+    ? [
+        { id: "employer", label: "Empresa" },
+        { id: "worker", label: "Trabajador" },
+        { id: "admin", label: "Admin" },
+      ]
+    : [
+        { id: "employer", label: "Pagar" },
+        { id: "worker", label: "Cobrar" },
+        ...(canAdmin ? [{ id: "admin" as DemoRole, label: "Admin" }] : []),
+      ];
+  const pickMode = (r: DemoRole) => {
+    if (demo) setRole(r);
+    else {
+      viewPicked.current = true;
+      setViewSel(r);
+    }
+    if (page === "personas" && r === "admin") setPage("resumen");
+  };
+
+  const emptyBlock =
+    visible.length === 0 ? (
+      <div className="empty">
+        {finished.length > 0 ? (
+          <p>No hay pagos en curso ahora. Los terminados están en «Pagos».</p>
+        ) : view === "worker" ? (
+          <>
+            <p>Todavía nadie te paga con esta billetera.</p>
+            <p className="muted small">
+              Cuando una empresa abra un pago a tu dirección, vas a ver acá el
+              saldo subir cada segundo.
+            </p>
+          </>
+        ) : view === "employer" ? (
+          <>
+            <p>Todavía no abriste pagos.</p>
+            <p className="muted small">
+              {balance === 0n && NETWORK === "devnet"
+                ? "Tocá «+ Fondear» arriba y después usá «Crear pago»."
+                : "Usá «Crear pago»: elegí un trabajador, un monto y una duración."}
+            </p>
+          </>
+        ) : (
+          <p>No hay pagos en curso en el protocolo.</p>
+        )}
+      </div>
+    ) : null;
+
+  const cards = visible.map((s) => (
+    <StreamCard
+      key={s.id}
+      stream={s}
+      now={now}
+      session={session}
+      paused={config?.paused ?? false}
+      disabled={!!busy}
+      nameOf={nameOf}
+      meta={meta[s.id]}
+      verified={isVerified(s.datum.recipient)}
+      role={demo ? role : null}
+      run={run}
+      note={note}
+    />
+  ));
+
+  const finishedBlock =
+    finished.length > 0 ? (
+      <section className="card">
+        <div className="card-head">
+          <h2>Terminados ({finished.length})</h2>
+        </div>
+        <div className="finished">
+          {finished.map((e) => {
+            const c = created.get(e.id);
+            const fm = meta[e.id];
+            return (
+              <div key={e.tx} className="finished-row">
+                <span
+                  className={`pill ${e.kind === "complete" ? "pill-activo" : "pill-programado"}`}
+                >
+                  {e.kind === "complete" ? "✓ completado" : "⏹ cancelado"}
+                </span>
+                <span className="finished-who">
+                  <b>
+                    {view === "worker"
+                      ? (fm?.company ?? nameOf(e.sender))
+                      : (fm?.worker ?? nameOf(e.recipient))}
+                  </b>
+                  {fm?.concept && (
+                    <span className="muted"> · {fm.concept}</span>
+                  )}
+                </span>
+                <span className="muted small">
+                  {c ? `${formatAda(c.total, 2)} ADA` : ""}
+                  {e.kind === "cancel" && view !== "worker" && e.refund > 0n
+                    ? ` · volvieron ${formatAda(e.refund, 2)}`
+                    : ""}
+                </span>
+                <span className="muted small">
+                  {new Date(e.time).toLocaleString()}
+                </span>
+              </div>
+            );
+          })}
+        </div>
+      </section>
+    ) : null;
+
+  const tour = demo && (
+    <DemoTour
+      history={history}
+      demoBook={demoBook}
+      role={role}
+      balance={balance}
+      onRole={setRole}
+      onFaucet={faucet}
+      busy={!!busy}
+    />
+  );
+
+  const sideColumn = (
+    <>
+      {tour}
+      {!session && (
+        <section className="card">
+          <div className="card-body">
+            <p className="muted">
+              {demo && role === "admin"
+                ? "Pegá el MNEMONIC de off-chain/.env.local para actuar como admin (queda solo en memoria). Mientras tanto ves todo en modo lectura."
+                : "Esperando que apruebes la conexión en tu wallet…"}
+            </p>
+            {demo && role === "admin" && (
+              <AdminImport onDone={() => connectDemo("admin")} />
+            )}
+          </div>
+        </section>
+      )}
+      {session && config && view === "employer" && (
+        <CreateStream
+          session={session}
+          config={config}
+          balance={balance}
+          // Only people you could pay: never yourself or the admin.
+          book={book.filter(
+            (c) =>
+              paymentKeyHash(c.address) !== session.pkh && c.name !== "Admin",
+          )}
+          disabled={!!busy}
+          onFaucet={NETWORK === "devnet" ? faucet : undefined}
+          onContacts={setContacts}
+          onMeta={setMeta}
+          isVerified={isVerified}
+          run={run}
+          note={note}
+        />
+      )}
+      {session && view === "worker" && (
+        <section className="card claim-card">
+          <div className="card-title">
+            <span className="icon-badge">
+              <Icon name="coins" />
+            </span>
+            <h2>Cobrar</h2>
+          </div>
+          <div className="card-body">
+            <small className="muted">Disponible ahora</small>
+            <div className="hero-amount">
+              {formatAda(m.availableMine, 6)} <span>ADA</span>
+            </div>
+            <small className="muted">
+              {m.mineCount === 0
+                ? "Todavía nadie te paga con esta billetera."
+                : `Te llegan ${((m.minePerMs * 3_600_000) / 1e6).toFixed(4)} ADA/h de ${m.mineCount} pagos`}
+            </small>
+            <dl className="feebox">
+              <div>
+                <dt>Ya cobraste</dt>
+                <dd>{formatAda(m.mineClaimed, 2)} ADA</dd>
+              </div>
+              <div>
+                <dt>Todavía no devengado</dt>
+                <dd>{formatAda(m.mineCommitted - m.mineFlowed, 2)} ADA</dd>
+              </div>
+              <div>
+                <dt>Total comprometido</dt>
+                <dd>{formatAda(m.mineCommitted, 2)} ADA</dd>
+              </div>
+            </dl>
+            <button
+              className="btn-primary wide big"
+              disabled={!!busy || claimable.length === 0}
+              onClick={claimAll}
+            >
+              {claimable.length > 1
+                ? `Cobrar todo (${claimable.length} pagos) →`
+                : `Cobrar ${formatAda(m.availableMine, 2)} ADA →`}
+            </button>
+            <p className="small muted center">
+              El contrato paga todo lo disponible hasta ese momento. Antes de
+              firmar ves el detalle.
+            </p>
+            {balance === 0n && (
+              <p className="small hint-warn">
+                Necesitás unos pocos ADA para el costo de red al cobrar
+                {NETWORK === "devnet" ? ": tocá «+ Fondear» arriba." : "."}
+              </p>
+            )}
+          </div>
+        </section>
+      )}
+      {view === "admin" && (
+        <Governance
+          session={session}
+          config={config}
+          isAdmin={isAdmin}
+          disabled={!!busy}
+          run={run}
+          note={note}
+        />
+      )}
+    </>
+  );
+
+  const titles: Record<Page, [string, string]> = {
+    resumen: [`Hola, ${hello}`, helloSub],
+    pagos: ["Pagos", "Los pagos en curso y los que ya terminaron."],
+    personas:
+      view === "employer"
+        ? [
+            "Trabajadores",
+            "Tu agenda: a quién le pagás y si certificó su billetera.",
+          ]
+        : [
+            "Tu identidad",
+            "Demostrá con una firma que controlás esta billetera.",
+          ],
+    historial: [
+      "Historial",
+      "Todo sale de la cadena: depósitos, cobros, cancelaciones.",
+    ],
+    ayuda: ["Ayuda", "Cómo funciona Caudal y qué estás viendo."],
+  };
+
   return (
-    <div className="app">
-      {/* ------------------------------------------------------------ top bar */}
-      <header className="topbar">
-        <Brand />
-        <div className="chips">
-          <span className="chip">
-            <span className={`dot ${NETWORK === "devnet" ? "dot-warn" : ""}`} />
-            {NETWORK}
+    <div className="shell light">
+      {review && <ReviewModal req={review} onClose={() => setReview(null)} />}
+
+      {/* ------------------------------------------------------------ sidebar */}
+      <aside className="sidenav">
+        <a className="logo" href="#top" title="Volver a la portada">
+          Caudal
+          <svg viewBox="0 0 90 14" aria-hidden="true">
+            <path d="M2 8c10-8 20 6 30 0s20-8 30 0 18 4 26-2" />
+            <path d="M14 12c8-5 16 3 24-1" />
+          </svg>
+        </a>
+        <div className="mode">
+          <small>{demo ? "Billetera demo" : "Qué querés hacer"}</small>
+          <div className="mode-seg">
+            {modes.map((x) => (
+              <button
+                key={x.id}
+                className={view === x.id ? "on" : ""}
+                onClick={() => pickMode(x.id)}
+              >
+                {x.label}
+              </button>
+            ))}
+          </div>
+        </div>
+        <nav>
+          {nav.map((n) => (
+            <button
+              key={n.id}
+              className={page === n.id ? "on" : ""}
+              onClick={() => setPage(n.id)}
+            >
+              <Icon name={n.icon} /> {n.label}
+              {n.id === "historial" && logErrors > 0 && (
+                <span className="badge-err" title="Errores en esta visita">
+                  {logErrors}
+                </span>
+              )}
+            </button>
+          ))}
+        </nav>
+        <nav className="nav-bottom">
+          <button
+            className={page === "ayuda" ? "on" : ""}
+            onClick={() => setPage("ayuda")}
+          >
+            <Icon name="help" /> Ayuda
+          </button>
+        </nav>
+      </aside>
+
+      <div className="main">
+        {/* ---------------------------------------------------------- top bar */}
+        <header className="top">
+          <span
+            className={`netpill net-${NETWORK}`}
+            title="Las direcciones y los montos en Cardano son públicos"
+          >
+            <i /> Red de prueba · <b>{NETWORK.toUpperCase()}</b>
           </span>
           {config && (
             <span className={`chip ${config.paused ? "chip-danger" : ""}`}>
-              {config.paused ? "en pausa" : "activo"}
-            </span>
-          )}
-          {config && (
-            <span className="chip">
-              fee {(config.feeBps / 100).toFixed(2)} % al crear
+              {config.paused ? "Protocolo en pausa" : "Protocolo activo"}
             </span>
           )}
           <span className="chip" title="Se consulta la cadena cada 5 segundos">
@@ -1180,272 +1506,203 @@ function Dashboard({
               ? "conectando…"
               : `en vivo · hace ${syncedAgo} s`}
           </span>
-        </div>
-        <div className="who">
-          <button
-            className={`btn-icon ${browserAlerts ? "on" : ""}`}
-            onClick={toggleBrowserAlerts}
-            title={
-              browserAlerts
-                ? "Avisos del navegador activados (depósitos, retiros y cambios). Clic para apagar."
-                : "Activar avisos del navegador cuando la pestaña está en segundo plano"
-            }
-          >
-            {browserAlerts ? "🔔" : "🔕"}
-          </button>
-          {demo ? (
-            <div className="seg" title="Cada botón es otra billetera demo">
-              <span className="seg-label">Billetera demo</span>
-              {(Object.keys(ROLE_LABEL) as DemoRole[]).map((r) => (
-                <button
-                  key={r}
-                  className={role === r ? "on" : ""}
-                  onClick={() => setRole(r)}
-                >
-                  {r === "employer" ? "Empresa" : ROLE_LABEL[r]}
-                </button>
-              ))}
-            </div>
-          ) : (
-            <div className="seg" title="Lo que podés hacer con esta wallet">
-              <button
-                className={view === "employer" ? "on" : ""}
-                onClick={() => {
-                  viewPicked.current = true;
-                  setViewSel("employer");
-                }}
-              >
-                Pagar
-              </button>
-              <button
-                className={view === "worker" ? "on" : ""}
-                onClick={() => {
-                  viewPicked.current = true;
-                  setViewSel("worker");
-                }}
-              >
-                Cobrar
-              </button>
-              {canAdmin && (
-                <button
-                  className={view === "admin" ? "on" : ""}
-                  onClick={() => setViewSel("admin")}
-                >
-                  Admin
-                </button>
-              )}
-            </div>
-          )}
-          {demo && (
-            <span
-              className="chip chip-warn"
-              title="Claves públicas de prueba, solo devnet"
-            >
-              demo
-            </span>
-          )}
-          {session && (
-            <div className="wallet" title={session.address}>
-              <small>
-                {nameOf(session.address)} · {shortAddr(session.address)}
-              </small>
-              <b className={balance === 0n ? "warn" : ""}>
-                {balance === null ? "…" : `${formatAda(balance, 2)} ADA`}
-              </b>
-            </div>
-          )}
-          <button
-            className="btn-ghost"
-            onClick={onExit}
-            title="Desconectar y elegir otra wallet"
-          >
-            Salir
-          </button>
-          {session && NETWORK === "devnet" && (
+          <div className="top-right">
+            <span className="built-on">Construido en Cardano</span>
             <button
-              className={balance === 0n ? "btn-primary pulse" : "btn-ghost"}
-              disabled={!!busy}
-              onClick={faucet}
-              title="Faucet del devnet: 10.000 ADA de prueba"
+              className={`btn-icon ${browserAlerts ? "on" : ""}`}
+              onClick={toggleBrowserAlerts}
+              title={
+                browserAlerts
+                  ? "Avisos del navegador activados. Clic para apagar."
+                  : "Activar avisos del navegador cuando la pestaña está en segundo plano"
+              }
             >
-              + Fondear
+              <Icon name="bell" size={18} />
             </button>
-          )}
-        </div>
-      </header>
-      <NetworkBanner scriptAddress={session?.caudal.scriptAddress} />
-      {review && <ReviewModal req={review} onClose={() => setReview(null)} />}
+            {session && NETWORK === "devnet" && (
+              <button
+                className={balance === 0n ? "btn-primary pulse" : "btn-outline"}
+                disabled={!!busy}
+                onClick={faucet}
+                title="Faucet del devnet: 10.000 ADA de prueba"
+              >
+                + Fondear
+              </button>
+            )}
+            {session && (
+              <div className="walletchip" title={session.address}>
+                <Icon name="wallet" size={18} />
+                <span>{shortAddr(session.address)}</span>
+                <b className={balance === 0n ? "warn" : ""}>
+                  {balance === null ? "…" : `${formatAda(balance, 2)} ADA`}
+                </b>
+              </div>
+            )}
+            <button
+              className="btn-outline"
+              onClick={onExit}
+              title="Desconectar y elegir otra wallet"
+            >
+              Salir
+            </button>
+            <span
+              className="avatar"
+              title={demo ? "Billetera demo" : "Tu wallet"}
+            >
+              {hello[0]}
+            </span>
+          </div>
+        </header>
 
-      {/* ------------------------------------------------------------ metrics */}
-      <section className="kpis">
-        {view === "worker" ? (
-          <>
-            <Kpi
-              label="Tuyo para cobrar"
-              value={`${formatAda(m.availableMine, 2)} ADA`}
-              accent
-              sub={`de ${m.mineCount} streams activos`}
-            />
-            <Kpi
-              label="Ganado en total"
-              value={`${formatAda(acct.received + m.availableMine, 2)} ADA`}
-              sub="cobrado + listo para cobrar"
-            />
-            <Kpi
-              label="Ya cobrado"
-              value={`${formatAda(acct.received, 2)} ADA`}
-              sub={`${acct.claims} cobros · ${acct.closed} streams cerrados`}
-            />
-            <Kpi
-              label="Falta que fluya"
-              value={`${formatAda(m.mineCommitted - m.mineFlowed, 2)} ADA`}
-              sub={`de ${formatAda(m.mineCommitted, 2)} ADA comprometidos`}
-              progress={
-                m.mineCommitted > 0n
-                  ? Number((m.mineFlowed * 1000n) / m.mineCommitted) / 10
-                  : 0
-              }
-            />
-            <Kpi
-              label="Te llega"
-              value={`${((m.minePerMs * 3_600_000) / 1e6).toFixed(2)} ADA/h`}
-              sub="sumando todos tus streams"
-            />
-          </>
-        ) : view === "employer" ? (
-          <>
-            <Kpi
-              label="Tu nómina fluye a"
-              value={`${((m.payPerMs * 3_600_000) / 1e6).toFixed(2)} ADA/h`}
-              accent
-              sub={`${m.payCount} streams activos`}
-            />
-            <Kpi
-              label="Depositado en streams"
-              value={`${formatAda(acct.committed, 2)} ADA`}
-              sub={`${acct.created} streams · comisiones ${formatAda(acct.feesPaid, 2)} ADA`}
-            />
-            <Kpi
-              label="Pagado a trabajadores"
-              value={`${formatAda(acct.paidToWorkers, 2)} ADA`}
-              sub={`+ ${formatAda(m.payAvailable, 2)} ADA ya ganados, sin cobrar`}
-            />
-            <Kpi
-              label="Devuelto a vos"
-              value={`${formatAda(acct.refunded + acct.depositsBack, 2)} ADA`}
-              sub={`${formatAda(acct.refunded, 2)} no usados + ${formatAda(acct.depositsBack, 2)} de depósitos`}
-            />
-            <Kpi
-              label="Bloqueado ahora"
-              value={`${formatAda(m.payLocked, 2)} ADA`}
-              sub={`incluye ${formatAda(m.payDeposits, 2)} ADA de depósitos reembolsables`}
-            />
-          </>
-        ) : (
-          <>
-            <Kpi
-              label="Bloqueado en el contrato (TVL)"
-              value={`${formatAda(m.locked, 2)} ADA`}
-              accent
-              sub={`${streams.length} streams activos · ${m.flowing} fluyendo`}
-            />
-            <Kpi
-              label="Volumen total"
-              value={`${formatAda(acct.committed, 2)} ADA`}
-              sub={`${acct.created} streams creados · ${acct.closed} cerrados`}
-            />
-            <Kpi
-              label="Comisiones cobradas"
-              value={`${formatAda(acct.feesPaid, 2)} ADA`}
-              sub={
-                config
-                  ? `${config.feeBps} bps al crear (mín. 1 ADA) · tope ${deployment.maxFeeBps} bps`
-                  : "…"
-              }
-            />
-            <Kpi
-              label="Pagado a trabajadores"
-              value={`${formatAda(acct.paidToWorkers, 2)} ADA`}
-              sub={`devuelto a empleadores ${formatAda(acct.refunded + acct.depositsBack, 2)} ADA`}
-            />
-            <Kpi
-              label="Fluyendo ahora"
-              value={`${((m.perMs * 1000) / 1e6).toFixed(4)} ADA/s`}
-              sub={`${formatAda(BigInt(Math.floor(m.today)), 2)} ADA en las próximas 24 h`}
-            />
-          </>
-        )}
-      </section>
+        <div className="page">
+          <div className="hello">
+            <h1>{titles[page][0]}</h1>
+            <p>{titles[page][1]}</p>
+          </div>
 
-      {/* -------------------------------------------------------------- body */}
-      <main className="body">
-        <aside className="side">
-          {demo && (
-            <DemoTour
-              history={history}
-              demoBook={demoBook}
-              role={role}
-              balance={balance}
-              onRole={setRole}
-              onFaucet={faucet}
-              busy={!!busy}
-            />
-          )}
-          {!session && (
-            <section className="panel">
-              <p className="muted">
-                {demo && role === "admin"
-                  ? "Pegá el MNEMONIC de off-chain/.env.local para actuar como admin (queda solo en memoria)."
-                  : "Esperando que apruebes la conexión en tu wallet…"}
-              </p>
-              {demo && role === "admin" && (
-                <AdminImport onDone={() => connectDemo("admin")} />
-              )}
-            </section>
-          )}
-          {session && view === "worker" && (
+          {page === "resumen" && (
             <>
-              <section className="panel hero">
-                <small className="muted">Tuyo, disponible ahora</small>
-                <div className="hero-amount">
-                  {formatAda(m.availableMine, 6)} <span>ADA</span>
-                </div>
-                <small className="muted">
-                  {m.mineCount === 0
-                    ? "Todavía nadie te paga con esta billetera."
-                    : `Te llegan ${((m.minePerMs * 3_600_000) / 1e6).toFixed(4)} ADA/h de ${m.mineCount} streams`}
-                </small>
-                <button
-                  className="btn-primary wide big"
-                  disabled={!!busy || claimable.length === 0}
-                  onClick={claimAll}
-                >
-                  {claimable.length > 1
-                    ? `Cobrar todo (${claimable.length} streams)`
-                    : `Cobrar ${formatAda(m.availableMine, 2)} ADA`}
-                </button>
-                <dl className="facts">
-                  <div>
-                    <dt>Ya cobraste</dt>
-                    <dd>{formatAda(m.mineClaimed, 2)} ADA</dd>
-                  </div>
-                  <div>
-                    <dt>Falta que fluya</dt>
-                    <dd>{formatAda(m.mineCommitted - m.mineFlowed, 2)} ADA</dd>
-                  </div>
-                  <div>
-                    <dt>Total comprometido</dt>
-                    <dd>{formatAda(m.mineCommitted, 2)} ADA</dd>
-                  </div>
-                </dl>
-                {balance === 0n && (
-                  <p className="small muted">
-                    No necesitás ADA para empezar a ganar, pero sí unos pocos
-                    para pagar la red al cobrar
-                    {NETWORK === "devnet" ? ": tocá «+ Fondear»." : "."}
-                  </p>
+              <section className="stats">
+                {view === "worker" ? (
+                  <>
+                    <Stat
+                      icon="coins"
+                      accent
+                      label="Disponible para cobrar"
+                      value={`${formatAda(m.availableMine, 2)} ADA`}
+                    />
+                    <Stat
+                      icon="arrow"
+                      label="Ya cobrado"
+                      value={`${formatAda(acct.received, 2)} ADA`}
+                    />
+                    <Stat
+                      icon="lock"
+                      label="Todavía no devengado"
+                      value={`${formatAda(m.mineCommitted - m.mineFlowed, 2)} ADA`}
+                    />
+                    <Stat
+                      icon="play"
+                      label="Te llega"
+                      value={`${((m.minePerMs * 3_600_000) / 1e6).toFixed(2)} ADA/h`}
+                    />
+                  </>
+                ) : view === "employer" ? (
+                  <>
+                    <Stat
+                      icon="lock"
+                      label="Bloqueado en contratos"
+                      value={`${formatAda(m.payLocked, 2)} ADA`}
+                    />
+                    <Stat
+                      icon="coins"
+                      accent
+                      label="Disponible para trabajadores"
+                      value={`${formatAda(m.payAvailable, 2)} ADA`}
+                    />
+                    <Stat
+                      icon="arrow"
+                      label="Pagado"
+                      value={`${formatAda(acct.paidToWorkers, 2)} ADA`}
+                    />
+                    <Stat
+                      icon="play"
+                      label="Pagos activos"
+                      value={String(m.payCount)}
+                    />
+                  </>
+                ) : (
+                  <>
+                    <Stat
+                      icon="lock"
+                      label="Bloqueado en el contrato"
+                      value={`${formatAda(m.locked, 2)} ADA`}
+                    />
+                    <Stat
+                      icon="coins"
+                      accent
+                      label="Fluyendo ahora"
+                      value={`${((m.perMs * 3_600_000) / 1e6).toFixed(2)} ADA/h`}
+                    />
+                    <Stat
+                      icon="arrow"
+                      label="Comisiones cobradas"
+                      value={`${formatAda(acct.feesPaid, 2)} ADA`}
+                    />
+                    <Stat
+                      icon="play"
+                      label="Pagos activos"
+                      value={String(streams.length)}
+                    />
+                  </>
                 )}
               </section>
+
+              <div className="resumen">
+                <div className="col-main">
+                  <section className="card">
+                    <div className="card-head">
+                      <h2>
+                        {view === "worker"
+                          ? "Te están pagando"
+                          : view === "employer"
+                            ? "Pagos en curso"
+                            : "Todos los pagos en curso"}
+                      </h2>
+                      <span className="muted small">{visible.length}</span>
+                    </div>
+                    <div className="pays">
+                      {emptyBlock}
+                      {cards}
+                    </div>
+                  </section>
+                  <div className="trust">
+                    <Icon name="shield" size={34} />
+                    <div>
+                      <b>
+                        Las reglas del pago las verifica el contrato de Cardano.
+                      </b>
+                      <span>
+                        El monto se bloquea en el contrato y se libera de forma
+                        continua según lo acordado. Las direcciones y los montos
+                        son públicos en la cadena.
+                      </span>
+                    </div>
+                  </div>
+                </div>
+                <div className="col-side">{sideColumn}</div>
+              </div>
+            </>
+          )}
+
+          {page === "pagos" && (
+            <div className="stack">
+              <section className="card">
+                <div className="card-head">
+                  <h2>En curso ({visible.length})</h2>
+                </div>
+                <div className="pays">
+                  {emptyBlock}
+                  {cards}
+                </div>
+              </section>
+              {finishedBlock}
+            </div>
+          )}
+
+          {page === "personas" && session && (
+            <div className="stack two">
+              {view === "employer" && (
+                <People
+                  book={book.filter(
+                    (c) =>
+                      paymentKeyHash(c.address) !== session.pkh &&
+                      c.name !== "Admin",
+                  )}
+                  isVerified={isVerified}
+                  onContacts={setContacts}
+                />
+              )}
               <Identity
                 session={session}
                 verified={isVerified(session.address)}
@@ -1454,232 +1711,170 @@ function Dashboard({
                 note={note}
                 onProof={() => setProofs(loadProofs())}
               />
-            </>
+            </div>
           )}
-          {session && config && view === "employer" && (
-            <CreateStream
-              session={session}
-              config={config}
-              balance={balance}
-              // Only people you could pay: never yourself or the admin.
-              book={book.filter(
-                (c) =>
-                  paymentKeyHash(c.address) !== session.pkh &&
-                  c.name !== "Admin",
+
+          {page === "historial" && (
+            <section className="card hist">
+              <div className="tabs">
+                <button
+                  className={hist === "history" ? "on" : ""}
+                  onClick={() => setHist("history")}
+                >
+                  Movimientos ({history.length})
+                </button>
+                <button
+                  className={hist === "feed" ? "on" : ""}
+                  onClick={() => setHist("feed")}
+                >
+                  Actividad en vivo
+                </button>
+                <button
+                  className={hist === "log" ? "on" : ""}
+                  onClick={() => setHist("log")}
+                >
+                  Log técnico{logErrors > 0 ? ` (${logErrors} errores)` : ""}
+                </button>
+              </div>
+              {hist === "history" && (
+                <HistoryPanel
+                  events={history}
+                  error={historyError}
+                  pkh={pkh}
+                  nameOf={nameOf}
+                  meta={meta}
+                  mineDefault={view !== "admin"}
+                />
               )}
-              disabled={!!busy}
-              onFaucet={NETWORK === "devnet" ? faucet : undefined}
-              onContacts={setContacts}
-              onMeta={setMeta}
-              isVerified={isVerified}
-              run={run}
-              note={note}
-            />
-          )}
-          {view === "admin" && (
-            <Governance
-              session={session}
-              config={config}
-              isAdmin={isAdmin}
-              disabled={!!busy}
-              run={run}
-              note={note}
-            />
-          )}
-        </aside>
-
-        <section className="streams panel">
-          <div className="tabs">
-            <button
-              className={center === "streams" ? "on" : ""}
-              onClick={() => setCenter("streams")}
-            >
-              Streams
-            </button>
-            <button
-              className={center === "history" ? "on" : ""}
-              onClick={() => setCenter("history")}
-            >
-              Historial ({history.length})
-            </button>
-          </div>
-          {center === "history" ? (
-            <HistoryPanel
-              events={history}
-              error={historyError}
-              pkh={pkh}
-              nameOf={nameOf}
-              meta={meta}
-              mineDefault={view !== "admin"}
-            />
-          ) : (
-            <>
-              <div className="panel-head">
-                <h3>
-                  {streamsTitle} (
-                  {view === "admin" ? streams.length : roleCount})
-                </h3>
-              </div>
-              <div className="scroll grid-streams">
-                {visible.length === 0 && finished.length > 0 && (
-                  <div className="empty">
-                    <p>No tenés streams activos ahora.</p>
+              {hist === "feed" && (
+                <div className="scroll">
+                  {feed.length === 0 && (
                     <p className="muted small">
-                      Abajo están los que ya terminaron.
+                      Acá aparecen, apenas los ve la cadena, los depósitos, los
+                      cobros, las cancelaciones y los cambios del protocolo.
                     </p>
-                  </div>
-                )}
-                {visible.length === 0 && finished.length === 0 && (
-                  <div className="empty">
-                    {view === "worker" ? (
-                      <>
-                        <p>Todavía nadie te paga con esta billetera.</p>
-                        <ol className="muted small">
-                          <li>
-                            Pasá a «Empleador» y abrí un stream para
-                            «Trabajador» (está en la agenda).
-                          </li>
-                          <li>
-                            Volvé a «Trabajador»: vas a ver el saldo subir cada
-                            segundo y el botón Cobrar.
-                          </li>
-                        </ol>
-                      </>
-                    ) : (
-                      <>
-                        <p>No hay streams todavía.</p>
-                        <ol className="muted small">
-                          {balance === 0n && (
-                            <li>Tocá «+ Fondear» para tener ADA de prueba.</li>
-                          )}
-                          <li>Elegí un trabajador de la agenda y un monto.</li>
-                          <li>
-                            Tocá «Abrir stream» y mirá cómo fluye segundo a
-                            segundo.
-                          </li>
-                        </ol>
-                      </>
-                    )}
-                  </div>
-                )}
-                {session &&
-                  visible.map((s) => (
-                    <StreamCard
-                      key={s.id}
-                      stream={s}
-                      now={now}
-                      session={session}
-                      paused={config?.paused ?? false}
-                      disabled={!!busy}
-                      nameOf={nameOf}
-                      meta={meta[s.id]}
-                      verified={isVerified(s.datum.recipient)}
-                      role={demo ? role : null}
-                      run={run}
-                      note={note}
-                    />
-                  ))}
-                {finished.length > 0 && (
-                  <div className="finished">
-                    <h4>Finalizados ({finished.length})</h4>
-                    {finished.map((e) => {
-                      const c = created.get(e.id);
-                      const m = meta[e.id];
-                      return (
-                        <div key={e.tx} className="finished-row">
-                          <span
-                            className={`pill ${e.kind === "complete" ? "pill-activo" : "pill-programado"}`}
-                          >
-                            {e.kind === "complete"
-                              ? "✓ completado"
-                              : "⏹ cancelado"}
-                          </span>
-                          <span className="finished-who">
-                            <b>
-                              {view === "worker"
-                                ? (m?.company ?? nameOf(e.sender))
-                                : (m?.worker ?? nameOf(e.recipient))}
-                            </b>
-                            {m?.concept && (
-                              <span className="muted"> · {m.concept}</span>
+                  )}
+                  <ul className="log">
+                    {feed.map((l) => (
+                      <li key={l.id} className={`ev ev-${l.kind}`}>
+                        <span className="ev-icon">{KIND_ICON[l.kind]}</span>
+                        <div>
+                          <span>{l.text}</span>
+                          <small className="muted">
+                            {new Date(l.at).toLocaleTimeString()}
+                            {l.tx && (
+                              <>
+                                {" "}
+                                · <code>{l.tx.slice(0, 10)}…</code>
+                              </>
                             )}
-                          </span>
-                          <span className="muted small">
-                            {c ? `${formatAda(c.total, 2)} ADA` : ""}
-                            {e.kind === "cancel" &&
-                            view !== "worker" &&
-                            e.refund > 0n
-                              ? ` · volvieron ${formatAda(e.refund, 2)}`
-                              : ""}
-                          </span>
-                          <span className="muted small">
-                            {new Date(e.time).toLocaleString()}
-                          </span>
+                          </small>
                         </div>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
-            </>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+              {hist === "log" && (
+                <>
+                  {logErrors > 0 && (
+                    <p className="small muted">
+                      {logErrors} errores en esta visita.{" "}
+                      <button
+                        className="btn-link"
+                        onClick={() => setLogSince(Date.now())}
+                      >
+                        marcar como vistos
+                      </button>
+                    </p>
+                  )}
+                  <LogPanel entries={log} />
+                </>
+              )}
+            </section>
           )}
-        </section>
 
-        <aside className="activity panel">
-          <div className="tabs">
-            <button
-              className={right === "feed" ? "on" : ""}
-              onClick={() => setRight("feed")}
-            >
-              Actividad
-            </button>
-            <button
-              className={right === "log" ? "on" : ""}
-              onClick={() => setRight("log")}
-            >
-              Log{logErrors > 0 ? ` (${logErrors} errores)` : ""}
-            </button>
-          </div>
-          {right === "log" ? (
-            <LogPanel entries={log} />
-          ) : (
-            <>
-              <div className="scroll">
-                {feed.length === 0 && (
-                  <p className="muted small">
-                    Acá aparecen, apenas los ve la cadena, los depósitos, los
-                    cobros, las cancelaciones y los cambios del protocolo, de
-                    cualquier billetera.
-                  </p>
-                )}
-                <ul className="log">
-                  {feed.map((l) => (
-                    <li key={l.id} className={`ev ev-${l.kind}`}>
-                      <span className="ev-icon">{KIND_ICON[l.kind]}</span>
-                      <div>
-                        <span>{l.text}</span>
-                        <small className="muted">
-                          {new Date(l.at).toLocaleTimeString()}
-                          {l.tx && (
-                            <>
-                              {" "}
-                              · <code>{l.tx.slice(0, 10)}…</code>
-                            </>
-                          )}
-                        </small>
-                      </div>
+          {page === "ayuda" && (
+            <div className="stack two">
+              <div className="stack">
+                {tour}
+                <section className="card">
+                  <div className="card-head">
+                    <h2>Cómo funciona</h2>
+                  </div>
+                  <ol className="howto">
+                    <li>
+                      <b>La empresa crea un pago.</b> Elige trabajador, monto y
+                      duración. El monto queda bloqueado en el contrato.
                     </li>
-                  ))}
-                </ul>
+                    <li>
+                      <b>El dinero fluye.</b> Cada segundo, una parte pasa a ser
+                      del trabajador según lo acordado.
+                    </li>
+                    <li>
+                      <b>El trabajador cobra cuando quiere.</b> El contrato le
+                      paga todo lo disponible hasta ese momento.
+                    </li>
+                    <li>
+                      <b>La empresa puede cancelar.</b> El trabajador recibe lo
+                      ganado y el resto vuelve a la empresa.
+                    </li>
+                  </ol>
+                  <p className="small muted">
+                    Antes de cada firma ves la dirección completa, el monto, las
+                    fechas, la comisión, el depósito reembolsable y el costo de
+                    red. Elegir «Pagar», «Cobrar» o «Admin» no da permisos: el
+                    contrato verifica la firma de cada operación.
+                  </p>
+                </section>
               </div>
-              <p className="foot muted small">
-                Cancelar funciona aunque el protocolo esté en pausa: los fondos
-                nunca quedan atrapados.
-              </p>
-            </>
+              <div className="stack">
+                <NetworkBanner scriptAddress={session?.caudal.scriptAddress} />
+                <section className="card">
+                  <div className="card-head">
+                    <h2>Protocolo</h2>
+                  </div>
+                  <dl className="feebox">
+                    <div>
+                      <dt>Estado</dt>
+                      <dd>
+                        {config
+                          ? config.paused
+                            ? "en pausa (solo frena pagos nuevos)"
+                            : "activo"
+                          : "…"}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt>Comisión al crear</dt>
+                      <dd>
+                        {config ? `${config.feeBps / 100} % (mín. 1 ADA)` : "…"}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt>Depósito reembolsable</dt>
+                      <dd>{formatAda(BigInt(deployment.minDeposit), 2)} ADA</dd>
+                    </div>
+                    <div>
+                      <dt>Contrato</dt>
+                      <dd>
+                        <code className="addr">
+                          {session?.caudal.scriptAddress ??
+                            "conectá una wallet"}
+                        </code>
+                      </dd>
+                    </div>
+                  </dl>
+                  <p className="small muted">
+                    Revisión interna de seguridad, sin auditoría formal externa.
+                    Es una red de prueba: no uses fondos reales.
+                  </p>
+                </section>
+              </div>
+            </div>
           )}
-        </aside>
-      </main>
+        </div>
+      </div>
 
       {/* ------------------------------------------------- toasts + status */}
       <div className="toasts">
@@ -1765,7 +1960,7 @@ function DemoTour({
     },
     {
       title: "Abrí un pago",
-      text: "En «Pagar con un stream» elegí Trabajador, poné monto y duración, revisá y firmá.",
+      text: "En «Crear pago» elegí Trabajador, poné monto y duración, tocá «Continuar», revisá y firmá.",
       done: opened,
     },
     {
@@ -1848,27 +2043,152 @@ function DemoTour({
   );
 }
 
-function Kpi(props: {
+type Page = "resumen" | "pagos" | "personas" | "historial" | "ayuda";
+
+const ICONS = {
+  home: "M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z",
+  play: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM10 8.5v7l6-3.5z",
+  users:
+    "M16 20v-1a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v1M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM22 20v-1a4 4 0 0 0-3-3.9M16 4.1a3.5 3.5 0 0 1 0 6.8",
+  user: "M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21a8 8 0 0 1 16 0",
+  clock: "M12 7v5l3 2M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z",
+  help: "M9.1 9a3 3 0 0 1 5.8 1c0 2-3 2.5-3 4.5M12 17.5h.01M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z",
+  lock: "M5 11h14v10H5zM8 11V7.5a4 4 0 0 1 8 0V11",
+  coins:
+    "M12 4c4.4 0 8 1.3 8 3s-3.6 3-8 3-8-1.3-8-3 3.6-3 8-3zM4 7v5c0 1.7 3.6 3 8 3s8-1.3 8-3V7M4 12v5c0 1.7 3.6 3 8 3s8-1.3 8-3v-5",
+  arrow: "M7 17 17 7M9 7h8v8",
+  shield: "M12 3 4 6v6c0 4.5 3.4 8.3 8 9 4.6-.7 8-4.5 8-9V6z",
+  cal: "M4 6h16v14H4zM4 10h16M8 3v4M16 3v4",
+  bell: "M6 16v-5a6 6 0 1 1 12 0v5l2 2H4zM10 21a2 2 0 0 0 4 0",
+  wallet:
+    "M3 7h16a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM3 7l12-3v3M17 13.5h.01",
+  info: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 11v6M12 7.5h.01",
+} as const;
+type IconName = keyof typeof ICONS;
+
+function Icon({ name, size = 20 }: { name: IconName; size?: number }) {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.8}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      className="icon"
+    >
+      <path d={ICONS[name]} />
+    </svg>
+  );
+}
+
+function Stat(props: {
+  icon: IconName;
   label: string;
   value: string;
-  sub: string;
   accent?: boolean;
-  progress?: number;
 }) {
   return (
-    <div className="kpi">
-      <small>{props.label}</small>
-      <b className={props.accent ? "accent" : ""}>{props.value}</b>
-      <small className="muted">{props.sub}</small>
-      {props.progress !== undefined && (
-        <div className="bar thin">
-          <div
-            className="bar-fill"
-            style={{ width: `${Math.min(100, props.progress)}%` }}
-          />
-        </div>
-      )}
+    <div className={`stat ${props.accent ? "stat-accent" : ""}`}>
+      <span className="stat-icon">
+        <Icon name={props.icon} size={22} />
+      </span>
+      <div>
+        <small>{props.label}</small>
+        <b>{props.value}</b>
+      </div>
     </div>
+  );
+}
+
+/** The employer's address book: who you pay and whether they proved it. */
+function People({
+  book,
+  isVerified,
+  onContacts,
+}: {
+  book: Contact[];
+  isVerified: (address: string) => boolean;
+  onContacts: (c: Contact[]) => void;
+}) {
+  const [name, setName] = useState("");
+  const [address, setAddress] = useState("");
+  const ok = !!name.trim() && isValidAddress(address.trim());
+  return (
+    <section className="card">
+      <div className="card-head">
+        <h2>Agenda ({book.length})</h2>
+      </div>
+      <div className="people">
+        {book.length === 0 && (
+          <p className="muted small">Todavía no guardaste trabajadores.</p>
+        )}
+        {book.map((c) => (
+          <div key={c.address} className="person">
+            <span className="avatar-lg">
+              <Icon name="user" />
+            </span>
+            <div>
+              <b>{c.name}</b>
+              <small className="muted">{shortAddr(c.address)}</small>
+            </div>
+            {isVerified(c.address) ? (
+              <span className="pill pill-activo">✓ certificó su billetera</span>
+            ) : (
+              <span
+                className="pill"
+                title="Pedile que entre a Caudal con su billetera y toque «Certificar mi billetera»"
+              >
+                sin certificar
+              </span>
+            )}
+            {!["Empleador", "Trabajador", "Admin"].includes(c.name) && (
+              <button
+                className="btn-link"
+                onClick={() => onContacts(removeContact(c.address))}
+              >
+                quitar
+              </button>
+            )}
+          </div>
+        ))}
+      </div>
+      <h3 className="sub">Agregar trabajador</h3>
+      <div className="row">
+        <input
+          placeholder="Nombre (ej. Marcos)"
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+        />
+        <input
+          placeholder="Dirección addr_test1…"
+          value={address}
+          onChange={(e) => setAddress(e.target.value)}
+          className={
+            address && !isValidAddress(address.trim()) ? "invalid" : ""
+          }
+        />
+        <button
+          className="btn-primary"
+          disabled={!ok}
+          onClick={() => {
+            onContacts(
+              saveContact({ name: name.trim(), address: address.trim() }),
+            );
+            setName("");
+            setAddress("");
+          }}
+        >
+          Guardar
+        </button>
+      </div>
+      <p className="small muted">
+        La agenda queda solo en este navegador: en la cadena no hay nombres.
+      </p>
+    </section>
   );
 }
 
@@ -1898,6 +2218,14 @@ function AdminImport({ onDone }: { onDone: () => void }) {
 const UNITS = { min: 60_000, h: 3_600_000, d: DAY_MS } as const;
 type Unit = keyof typeof UNITS;
 
+const DURATIONS: { label: string; ms: number }[] = [
+  { label: "10 minutos", ms: 10 * 60_000 },
+  { label: "1 hora", ms: 3_600_000 },
+  { label: "1 día", ms: DAY_MS },
+  { label: "7 días", ms: 7 * DAY_MS },
+  { label: "30 días", ms: 30 * DAY_MS },
+];
+
 function CreateStream({
   session,
   config,
@@ -1923,37 +2251,44 @@ function CreateStream({
   run: Runner;
   note: Noter;
 }) {
-  const [recipient, setRecipient] = useState("");
+  // Step 1: who. Step 2: how much and for how long. Step 3 is the review
+  // window that opens on «Continuar», before the wallet signs.
+  const [pick, setPick] = useState(""); // a contact's address, or "other"
+  const [other, setOther] = useState("");
   const [ada, setAda] = useState("100");
-  const [length, setLength] = useState("10");
-  const [unit, setUnit] = useState<Unit>("min");
-  const [newName, setNewName] = useState("");
-  const [adding, setAdding] = useState(false);
+  const [dur, setDur] = useState(String(3_600_000));
+  const [length, setLength] = useState("2");
+  const [unit, setUnit] = useState<Unit>("h");
+  const [more, setMore] = useState(false);
   const [workerName, setWorkerName] = useState("");
   const [concept, setConcept] = useState("");
   const [company, setCompany] = useState("");
   const [scheduled, setScheduled] = useState(false);
   const [startAt, setStartAt] = useState("");
-  const [wiz, setWiz] = useState<1 | 2>(1);
 
-  // The recipient may be typed as a contact name or a raw address.
-  const q = recipient.trim();
-  const contact = book.find((c) => c.name.toLowerCase() === q.toLowerCase());
-  const resolved = contact?.address ?? (isValidAddress(q) ? q : null);
+  const contact = book.find((c) => c.address === pick);
+  const q = pick === "other" ? other.trim() : "";
+  const typed = q
+    ? book.find((c) => c.name.toLowerCase() === q.toLowerCase())
+    : undefined;
+  const resolved =
+    contact?.address ?? typed?.address ?? (q && isValidAddress(q) ? q : null);
   const isSelf = resolved !== null && paymentKeyHash(resolved) === session.pkh;
   const known = resolved ? book.find((c) => c.address === resolved) : undefined;
 
   const total = BigInt(
     Math.max(0, Math.round(Number(ada.replace(",", ".")) * 1e6) || 0),
   );
-  const durationMs = Math.max(0, Number(length) || 0) * UNITS[unit];
+  const durationMs =
+    dur === "custom"
+      ? Math.max(0, Number(length) || 0) * UNITS[unit]
+      : Number(dur);
   const fee = minFee(creationFee(total, config.feeBps));
   const deposit = BigInt(session.deployment.minDeposit);
   const needed = total + fee + deposit + 2n * ADA; // + network fee and change headroom
   const short = balance !== null && balance < needed;
   const perHour =
     durationMs > 0 ? (Number(total) / 1e6 / durationMs) * 3_600_000 : 0;
-  const perMonth = perHour * 24 * 30;
   const startMs = scheduled && startAt ? new Date(startAt).getTime() : null;
   const badStart =
     scheduled &&
@@ -1961,17 +2296,19 @@ function CreateStream({
       Number.isNaN(startMs) ||
       startMs < Date.now() - 60_000);
   const verifiedRecipient = resolved ? isVerified(resolved) : false;
+  const name = workerName.trim() || contact?.name || known?.name;
 
-  const problem = !q
-    ? null
-    : !resolved
-      ? `«${q}» no es una dirección válida ni un contacto de tu agenda.`
-      : isSelf
-        ? "Ese destinatario sos vos mismo."
-        : null;
+  const problem =
+    pick === "other" && q
+      ? !resolved
+        ? `«${q}» no es una dirección válida ni un contacto de tu agenda.`
+        : isSelf
+          ? "Ese destinatario sos vos mismo."
+          : null
+      : null;
 
   const submit = () =>
-    run("Abriendo stream", async (step) => {
+    run("Abriendo pago", async (step) => {
       if (!resolved) throw new Error("invalid address");
       step("armando la transacción");
       const start = startMs ?? Date.now();
@@ -1985,16 +2322,10 @@ function CreateStream({
       step("revisá la operación");
       const ok = await reviewTx({
         title: "Revisá el pago antes de firmar",
-        confirm: `Firmar y abrir el pago`,
+        confirm: "Firmar y abrir el pago",
         fee: netFee,
         rows: [
-          [
-            "Para",
-            workerName.trim() ||
-              contact?.name ||
-              known?.name ||
-              "dirección sin nombre",
-          ],
+          ["Para", name || "dirección sin nombre"],
           ["Dirección completa", fullAddr(resolved)],
           ["Activo", "ADA"],
           ["Monto que fluye", `${formatAda(total, 2)} ADA`],
@@ -2007,7 +2338,7 @@ function CreateStream({
           ],
           [
             "Depósito reembolsable",
-            `${formatAda(deposit, 2)} ADA (vuelve cuando el stream se cierra)`,
+            `${formatAda(deposit, 2)} ADA (vuelve cuando el pago se cierra)`,
           ],
           [
             "Sale de tu billetera en total",
@@ -2019,7 +2350,6 @@ function CreateStream({
       if (!ok) return;
       step("firmando en tu wallet");
       const tx = await signAndSubmit(built);
-      const name = workerName.trim() || contact?.name || known?.name;
       // Details stay off-chain (no personal data in the datum).
       onMeta(
         saveStreamMeta(id, {
@@ -2035,284 +2365,198 @@ function CreateStream({
       await waitForTx(session.provider, tx);
       note(
         "mine",
-        `Abriste un stream de ${formatAda(total, 2)} ADA para ${name ?? shortAddr(resolved)}${concept.trim() ? ` (${concept.trim()})` : ""}`,
+        `Abriste un pago de ${formatAda(total, 2)} ADA para ${name ?? shortAddr(resolved)}${concept.trim() ? ` (${concept.trim()})` : ""}`,
         tx,
       );
-      setWiz(1);
     });
 
-  const addContact = () => {
-    if (!resolved || !newName.trim()) return;
-    onContacts(saveContact({ name: newName.trim(), address: resolved }));
-    setRecipient(newName.trim());
-    setNewName("");
-    setAdding(false);
-  };
-
   return (
-    <section className="panel">
-      <h3>Pagar con un stream</h3>
-      <p className="muted small">
-        El monto se bloquea en el contrato y se libera mientras corre el tiempo.
-      </p>
-      <ol className="wizard">
-        <li className={wiz === 1 ? "on" : "done"}>Destinatario</li>
-        <li className={wiz === 2 ? "on" : ""}>Monto y duración</li>
-        <li>Revisión y firma</li>
-      </ol>
-      {wiz === 1 && (
-        <>
-          <div className="row">
-            <label>
-              Nombre del trabajador
-              <input
-                value={workerName}
-                onChange={(e) => setWorkerName(e.target.value)}
-                placeholder="Marcos Pérez"
-              />
-            </label>
-            <label>
-              Puesto o concepto
-              <input
-                value={concept}
-                onChange={(e) => setConcept(e.target.value)}
-                placeholder="Dev frontend · diciembre"
-              />
-            </label>
+    <section className="card create">
+      <div className="card-title">
+        <span className="icon-badge">
+          <Icon name="play" />
+        </span>
+        <h2>Crear pago</h2>
+      </div>
+      <div className="card-body">
+        <label>
+          Trabajador
+          <select value={pick} onChange={(e) => setPick(e.target.value)}>
+            <option value="">Seleccioná un trabajador</option>
+            {book.map((c) => (
+              <option key={c.address} value={c.address}>
+                {c.name} · {shortAddr(c.address)}
+              </option>
+            ))}
+            <option value="other">Otra dirección…</option>
+          </select>
+        </label>
+        {pick === "other" && (
+          <>
+            <input
+              value={other}
+              onChange={(e) => setOther(e.target.value)}
+              placeholder="addr_test1… o nombre de tu agenda"
+              className={problem ? "invalid" : resolved ? "valid" : ""}
+            />
+            <input
+              value={workerName}
+              onChange={(e) => setWorkerName(e.target.value)}
+              placeholder="Nombre para guardarlo en la agenda (opcional)"
+            />
+          </>
+        )}
+        {problem ? (
+          <p className="hint-err small">{problem}</p>
+        ) : resolved ? (
+          <p className="hint-ok small">
+            {shortAddr(resolved)} ·{" "}
+            {verifiedRecipient ? (
+              <span className="verified">✓ certificó su billetera</span>
+            ) : (
+              <span className="muted">sin certificar</span>
+            )}
+          </p>
+        ) : null}
+
+        <label>
+          Monto
+          <div className="suffix">
+            <input
+              value={ada}
+              onChange={(e) => setAda(e.target.value)}
+              inputMode="decimal"
+            />
+            <span>ADA</span>
           </div>
-          <label>
-            Empresa (opcional)
+        </label>
+        <label>
+          Duración
+          <select value={dur} onChange={(e) => setDur(e.target.value)}>
+            {DURATIONS.map((x) => (
+              <option key={x.ms} value={String(x.ms)}>
+                {x.label}
+              </option>
+            ))}
+            <option value="custom">Personalizada…</option>
+          </select>
+        </label>
+        {dur === "custom" && (
+          <div className="row nowrap">
+            <input
+              value={length}
+              onChange={(e) => setLength(e.target.value)}
+              inputMode="numeric"
+            />
+            <select
+              value={unit}
+              onChange={(e) => setUnit(e.target.value as Unit)}
+            >
+              <option value="min">minutos</option>
+              <option value="h">horas</option>
+              <option value="d">días</option>
+            </select>
+          </div>
+        )}
+
+        <button className="btn-link more" onClick={() => setMore((x) => !x)}>
+          {more ? "− Menos opciones" : "+ Concepto, empresa o fecha de inicio"}
+        </button>
+        {more && (
+          <>
+            <input
+              value={concept}
+              onChange={(e) => setConcept(e.target.value)}
+              placeholder="Puesto o concepto (ej. Desarrollo frontend)"
+            />
             <input
               value={company}
               onChange={(e) => setCompany(e.target.value)}
-              placeholder="Estudio Pampa"
+              placeholder="Empresa (opcional)"
             />
-          </label>
-          <label>
-            Billetera del trabajador
-            <input
-              value={recipient}
-              onChange={(e) => setRecipient(e.target.value)}
-              placeholder="contacto de la agenda o dirección addr_test1…"
-              list="caudal-book"
-              className={problem ? "invalid" : resolved ? "valid" : ""}
-            />
-            <datalist id="caudal-book">
-              {book.map((c) => (
-                <option key={c.address} value={c.name}>
-                  {shortAddr(c.address)}
-                </option>
-              ))}
-            </datalist>
-          </label>
-          {problem ? (
-            <p className="hint-err small">{problem}</p>
-          ) : resolved ? (
-            <p className="hint-ok small">
-              → {contact?.name ?? known?.name ?? "dirección válida"} ·{" "}
-              {shortAddr(resolved)} ·{" "}
-              {verifiedRecipient ? (
-                <span className="verified">
-                  ✓ firmó que controla esta billetera
-                </span>
-              ) : (
-                <span
-                  className="muted"
-                  title="Pedile que entre a Caudal con su billetera y toque «Certificar mi billetera»"
-                >
-                  sin certificar
-                </span>
+            <div className="row nowrap">
+              <label className="check">
+                <input
+                  type="checkbox"
+                  checked={scheduled}
+                  onChange={(e) => setScheduled(e.target.checked)}
+                />
+                Programar inicio
+              </label>
+              {scheduled && (
+                <input
+                  type="datetime-local"
+                  value={startAt}
+                  onChange={(e) => setStartAt(e.target.value)}
+                  className={badStart ? "invalid" : ""}
+                />
               )}
+            </div>
+            <p className="small muted">
+              Estos datos quedan solo en tu navegador, no en la cadena.
             </p>
-          ) : null}
+          </>
+        )}
 
-          <div className="book">
-            {book.map((c) => (
-              <span key={c.address} className="contact" title={c.address}>
-                <button
-                  className="chip-btn"
-                  onClick={() => setRecipient(c.name)}
-                >
-                  {c.name}
-                </button>
-                {!["Empleador", "Trabajador", "Admin"].includes(c.name) && (
-                  <button
-                    className="chip-x"
-                    title="Quitar de la agenda"
-                    onClick={() => onContacts(removeContact(c.address))}
-                  >
-                    ×
-                  </button>
-                )}
-              </span>
-            ))}
-            {!adding ? (
-              <button
-                className="chip-btn ghost"
-                onClick={() => setAdding(true)}
-              >
-                + contacto
+        <dl className="feebox">
+          <div>
+            <dt>
+              <Icon name="play" size={16} /> Ritmo
+            </dt>
+            <dd>{perHour.toFixed(4)} ADA/h</dd>
+          </div>
+          <div>
+            <dt>
+              <Icon name="info" size={16} /> Comisión ({config.feeBps / 100} %)
+            </dt>
+            <dd>{formatAda(fee, 2)} ADA</dd>
+          </div>
+          <div>
+            <dt>
+              <Icon name="shield" size={16} /> Depósito reembolsable
+            </dt>
+            <dd>{formatAda(deposit, 2)} ADA</dd>
+          </div>
+          <div className="total">
+            <dt>Sale de tu billetera</dt>
+            <dd>≈ {formatAda(total + fee + deposit, 2)} ADA</dd>
+          </div>
+        </dl>
+
+        {short && (
+          <div className="hint-warn small">
+            No te alcanza: tenés {formatAda(balance ?? 0n, 2)} ADA y necesitás ≈{" "}
+            {formatAda(needed, 2)}.
+            {onFaucet && (
+              <button className="btn-link" onClick={onFaucet}>
+                Fondear ahora
               </button>
-            ) : (
-              <div className="row add-contact">
-                <input
-                  placeholder="nombre (ej. Marcos)"
-                  value={newName}
-                  onChange={(e) => setNewName(e.target.value)}
-                />
-                <button
-                  className="btn-ghost"
-                  disabled={!resolved || !newName.trim()}
-                  onClick={addContact}
-                >
-                  Guardar
-                </button>
-              </div>
             )}
           </div>
-          {adding && (
-            <p className="muted small">
-              Pegá la dirección en «Billetera del trabajador», escribí un nombre
-              y guardala.
-            </p>
-          )}
-          <button
-            className="btn-primary wide"
-            disabled={!resolved || isSelf}
-            onClick={() => setWiz(2)}
-          >
-            Siguiente: monto y duración →
-          </button>
-        </>
-      )}
-      {wiz === 2 && (
-        <>
-          <p className="small hint-ok">
-            Para{" "}
-            {workerName.trim() ||
-              contact?.name ||
-              known?.name ||
-              "este trabajador"}{" "}
-            · {resolved ? shortAddr(resolved) : ""}{" "}
-            <button className="btn-link" onClick={() => setWiz(1)}>
-              cambiar
-            </button>
-          </p>
+        )}
 
-          <div className="row">
-            <label>
-              Monto total (ADA)
-              <input
-                value={ada}
-                onChange={(e) => setAda(e.target.value)}
-                inputMode="decimal"
-              />
-            </label>
-            <label>
-              Duración
-              <div className="row nowrap">
-                <input
-                  value={length}
-                  onChange={(e) => setLength(e.target.value)}
-                  inputMode="numeric"
-                />
-                <select
-                  value={unit}
-                  onChange={(e) => setUnit(e.target.value as Unit)}
-                >
-                  <option value="min">min</option>
-                  <option value="h">horas</option>
-                  <option value="d">días</option>
-                </select>
-              </div>
-            </label>
-          </div>
-
-          <div className="row nowrap">
-            <label className="check">
-              <input
-                type="checkbox"
-                checked={scheduled}
-                onChange={(e) => setScheduled(e.target.checked)}
-              />
-              Programar inicio
-            </label>
-            {scheduled && (
-              <input
-                type="datetime-local"
-                value={startAt}
-                onChange={(e) => setStartAt(e.target.value)}
-                className={badStart ? "invalid" : ""}
-              />
-            )}
-          </div>
-
-          <dl className="facts">
-            <div>
-              <dt>Fluye a</dt>
-              <dd>
-                {perHour.toFixed(4)} ADA/h · ≈ {perMonth.toFixed(0)} ADA/mes
-              </dd>
-            </div>
-            <div>
-              <dt>{scheduled ? "Empieza / termina" : "Termina"}</dt>
-              <dd>
-                {durationMs > 0
-                  ? `${scheduled && startMs ? `${new Date(startMs).toLocaleString()} → ` : ""}${new Date((startMs ?? Date.now()) + durationMs).toLocaleString()}`
-                  : "—"}
-              </dd>
-            </div>
-            <div>
-              <dt>Comisión ({config.feeBps / 100} %, mín. 1)</dt>
-              <dd>{formatAda(fee, 2)} ADA</dd>
-            </div>
-            <div>
-              <dt>Depósito reembolsable</dt>
-              <dd>{formatAda(deposit, 0)} ADA</dd>
-            </div>
-            <div className="total">
-              <dt>Sale de tu billetera</dt>
-              <dd>≈ {formatAda(total + fee + deposit, 2)} ADA</dd>
-            </div>
-          </dl>
-
-          {short && (
-            <div className="hint-warn small">
-              No te alcanza: tenés {formatAda(balance ?? 0n, 2)} ADA y necesitás
-              ≈ {formatAda(needed, 2)}.
-              {onFaucet && (
-                <button className="btn-link" onClick={onFaucet}>
-                  Fondear ahora
-                </button>
-              )}
-            </div>
-          )}
-
-          <div className="row nowrap">
-            <button className="btn-ghost" onClick={() => setWiz(1)}>
-              ← Atrás
-            </button>
-            <button
-              className="btn-primary wide"
-              disabled={
-                disabled ||
-                config.paused ||
-                !resolved ||
-                isSelf ||
-                total <= 0n ||
-                durationMs <= 0 ||
-                short ||
-                badStart
-              }
-              onClick={submit}
-            >
-              {config.paused
-                ? "Protocolo en pausa: no se abren pagos nuevos"
-                : "Revisar y firmar →"}
-            </button>
-          </div>
-        </>
-      )}
+        <button
+          className="btn-primary wide big"
+          disabled={
+            disabled ||
+            config.paused ||
+            !resolved ||
+            isSelf ||
+            total <= 0n ||
+            durationMs <= 0 ||
+            short ||
+            badStart
+          }
+          onClick={submit}
+        >
+          {config.paused
+            ? "Protocolo en pausa: no se abren pagos nuevos"
+            : "Continuar →"}
+        </button>
+        <p className="small muted center">
+          Antes de firmar vas a ver el detalle completo.
+        </p>
+      </div>
     </section>
   );
 }
@@ -2332,7 +2576,7 @@ function StreamCard({
 }: {
   stream: Stream;
   now: number;
-  session: Session;
+  session: Session | null;
   paused: boolean;
   disabled: boolean;
   nameOf: (address: string) => string;
@@ -2347,14 +2591,18 @@ function StreamCard({
   const available = flowed - d.withdrawn;
   const pct = Number((flowed * 10_000n) / d.total) / 100;
   const claimedPct = Number((d.withdrawn * 10_000n) / d.total) / 100;
-  const isRecipient = paymentKeyHash(d.recipient) === session.pkh;
-  const isSender = paymentKeyHash(d.sender) === session.pkh;
+  // Without a wallet (admin before importing its key) the card is read-only.
+  const pkh = session?.pkh ?? "";
+  const isRecipient = !!pkh && paymentKeyHash(d.recipient) === pkh;
+  const isSender = !!pkh && paymentKeyHash(d.sender) === pkh;
   const done = now >= d.end;
   const status = done ? "terminado" : now < d.start ? "programado" : "activo";
   const perHour = (Number(d.total) / 1e6 / (d.end - d.start)) * 3_600_000;
+  const [open, setOpen] = useState(false);
 
   const claim = () =>
     run("Cobrando", async (step) => {
+      if (!session) return;
       step("armando la transacción");
       const { built, amount } = await session.caudal.claim(stream);
       const final = amount + d.withdrawn === d.total;
@@ -2381,7 +2629,7 @@ function StreamCard({
           ],
         ],
         note: final
-          ? "Es el último cobro: el stream se cierra y el depósito vuelve a la empresa."
+          ? "Es el último cobro: el pago se cierra y el depósito vuelve a la empresa."
           : "El contrato paga todo lo disponible hasta este momento; el resto sigue fluyendo.",
       });
       if (!ok) return;
@@ -2392,8 +2640,8 @@ function StreamCard({
       await waitForTx(session.provider, tx);
       note(
         "mine",
-        amount + d.withdrawn === d.total
-          ? `Cobraste los últimos ${formatAda(amount, 2)} ADA: stream completado y cerrado. El depósito volvió a ${nameOf(d.sender)}`
+        final
+          ? `Cobraste los últimos ${formatAda(amount, 2)} ADA: pago completado y cerrado. El depósito volvió a ${nameOf(d.sender)}`
           : `Cobraste ${formatAda(amount, 2)} ADA de ${nameOf(d.sender)}`,
         tx,
       );
@@ -2401,13 +2649,14 @@ function StreamCard({
 
   const cancel = () =>
     run("Cancelando", async (step) => {
+      if (!session) return;
       step("armando la transacción");
       const { built, toRecipient } = await session.caudal.cancel(stream);
       const back = d.total - d.withdrawn - toRecipient + d.deposit;
       step("revisá la operación");
       const ok = await reviewTx({
         title: "Revisá la cancelación",
-        confirm: "Firmar y cancelar el stream",
+        confirm: "Firmar y cancelar el pago",
         danger: true,
         fee: feeOf(built),
         rows: [
@@ -2432,19 +2681,51 @@ function StreamCard({
       await waitForTx(session.provider, tx);
       note(
         "mine",
-        `Cancelaste el stream: ${formatAda(toRecipient, 2)} ADA a ${nameOf(d.recipient)}, el resto volvió a vos`,
+        `Cancelaste el pago: ${formatAda(toRecipient, 2)} ADA a ${nameOf(d.recipient)}, el resto volvió a vos`,
         tx,
       );
     });
 
+  const title = isRecipient
+    ? (meta?.company ?? nameOf(d.sender))
+    : (meta?.worker ?? nameOf(d.recipient));
+  const subtitle =
+    meta?.concept ??
+    (isRecipient
+      ? "te paga"
+      : isSender
+        ? "trabajador"
+        : `pagado por ${meta?.company ?? nameOf(d.sender)}`);
+  const pivot = now < d.start ? d.start : d.end;
+  const pivotDate = new Date(pivot);
+  const sameDay = pivotDate.toDateString() === new Date(now).toDateString();
+  const day = pivotDate.toLocaleDateString(undefined, {
+    day: "numeric",
+    month: "short",
+  });
+  const endLabel = done
+    ? "Terminó"
+    : now < d.start
+      ? sameDay
+        ? "Empieza hoy"
+        : `Empieza el ${day}`
+      : sameDay
+        ? "Finaliza hoy"
+        : `Finaliza el ${day}`;
+  const endTime = pivotDate.toLocaleTimeString(undefined, {
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+
   return (
-    <article className={`stream ${isRecipient ? "stream-mine" : ""}`}>
-      <div className="stream-head">
-        <div>
+    <article className={`pay ${isRecipient ? "pay-mine" : ""}`}>
+      <div className="pay-main">
+        <span className="avatar-lg">
+          <Icon name="user" size={24} />
+        </span>
+        <div className="pay-who">
           <b>
-            {isRecipient
-              ? `Te paga ${meta?.company ?? nameOf(d.sender)}`
-              : (meta?.worker ?? nameOf(d.recipient))}
+            {title}
             {verified && (
               <span
                 className="verified"
@@ -2455,26 +2736,19 @@ function StreamCard({
               </span>
             )}
           </b>
-          <small className="muted">
-            {[meta?.concept, !isRecipient && meta?.company]
-              .filter(Boolean)
-              .join(" · ") ||
-              (isRecipient
-                ? "vos sos el trabajador"
-                : `de ${nameOf(d.sender)}`)}
-          </small>
-          <small className="muted">
-            {perHour.toFixed(2)} ADA/h · {shortAddr(d.recipient)} · #
-            {stream.id.slice(0, 6)}
-          </small>
+          <small className="muted">{subtitle}</small>
         </div>
-        <span className={`pill pill-${status.replace(" ", "-")}`}>
-          {status}
-        </span>
-      </div>
-      <small className="muted">Disponible para cobrar</small>
-      <div className="amount">
-        {formatAda(available, 4)} <span>ADA</span>
+        <div className="pay-avail">
+          <small>Disponible para cobrar</small>
+          <strong>{formatAda(available, 2)} ADA</strong>
+        </div>
+        <div className="pay-end" title={timeLeft(d.end - now)}>
+          <Icon name="cal" size={22} />
+          <div>
+            <small>{endLabel}</small>
+            <b>{endTime}</b>
+          </div>
+        </div>
       </div>
       <div className="bar">
         <div className="bar-fill" style={{ width: `${Math.min(100, pct)}%` }} />
@@ -2496,59 +2770,90 @@ function StreamCard({
           <i className="sw sw-future" /> Sin devengar{" "}
           <b>{formatAda(d.total - flowed, 2)}</b>
         </span>
+        <span className="muted">de {formatAda(d.total, 2)} ADA</span>
       </div>
-      <div className="stream-foot">
-        <small className="muted" title={new Date(d.end).toLocaleString()}>
-          {timeLeft(d.end - now)}
-        </small>
-        <div className="row">
-          {isSender && (
-            <button
-              className="btn-ghost"
-              disabled={disabled}
-              onClick={cancel}
-              title="Paga lo ganado al trabajador y te devuelve el resto. Antes de firmar ves el detalle."
-            >
-              Cancelar
-            </button>
-          )}
-          {isRecipient && (
-            <button
-              className="btn-primary"
-              disabled={disabled || available <= 0n}
-              onClick={claim}
-              title={
-                paused
-                  ? "El protocolo está en pausa, pero lo ganado siempre se puede cobrar"
-                  : ""
-              }
-            >
-              Cobrar {formatAda(available, 2)} ADA
-            </button>
-          )}
-          {!isSender && !isRecipient && (
-            <small
-              className="muted hint-inline"
-              title="Solo el trabajador del stream puede cobrar y solo quien lo abrió puede cancelarlo: lo exige el contrato con la firma de su billetera."
-            >
-              {role === "employer"
-                ? "Lo abrió otra billetera: no podés cancelarlo"
-                : "Cobra solo la billetera del trabajador"}
-            </small>
-          )}
-          {isSender &&
-            !isRecipient &&
-            role === "employer" &&
-            available > 0n && (
-              <small
-                className="muted hint-inline"
-                title="Pasá a «Trabajador» arriba para cobrar con su billetera"
-              >
-                cobra el trabajador
-              </small>
-            )}
-        </div>
+      <div className="pay-foot">
+        <button className="btn-outline" onClick={() => setOpen((o) => !o)}>
+          {open ? "Ocultar detalles" : "Ver detalles"}
+        </button>
+        {isSender && (
+          <button
+            className="btn-text"
+            disabled={disabled}
+            onClick={cancel}
+            title="Paga lo ganado al trabajador y te devuelve el resto. Antes de firmar ves el detalle."
+          >
+            Cancelar pago
+          </button>
+        )}
+        <span className="grow" />
+        {!isSender && !isRecipient && (
+          <small
+            className="muted"
+            title="Solo el trabajador puede cobrar y solo quien abrió el pago puede cancelarlo: lo exige el contrato con la firma de su billetera."
+          >
+            {role === "employer"
+              ? "Lo abrió otra billetera"
+              : role === "worker"
+                ? "Cobra solo la billetera del trabajador"
+                : "Solo lectura"}
+          </small>
+        )}
+        {isSender && !isRecipient && available > 0n && (
+          <small className="muted">cobra el trabajador</small>
+        )}
+        <span className={`pill pill-${status}`}>{status}</span>
+        {isRecipient && (
+          <button
+            className="btn-primary"
+            disabled={disabled || available <= 0n}
+            onClick={claim}
+            title={
+              paused
+                ? "El protocolo está en pausa, pero lo ganado siempre se puede cobrar"
+                : ""
+            }
+          >
+            Cobrar {formatAda(available, 2)} ADA
+          </button>
+        )}
       </div>
+      {open && (
+        <dl className="feebox pay-details">
+          <div>
+            <dt>Ritmo</dt>
+            <dd>{perHour.toFixed(4)} ADA/h</dd>
+          </div>
+          <div>
+            <dt>Empieza / termina</dt>
+            <dd>
+              {when(d.start)} → {when(d.end)}
+            </dd>
+          </div>
+          <div>
+            <dt>Queda</dt>
+            <dd>{done ? "nada: ya fluyó todo" : timeLeft(d.end - now)}</dd>
+          </div>
+          <div>
+            <dt>Trabajador</dt>
+            <dd>{fullAddr(d.recipient)}</dd>
+          </div>
+          <div>
+            <dt>Empresa</dt>
+            <dd>{fullAddr(d.sender)}</dd>
+          </div>
+          <div>
+            <dt>Depósito reembolsable</dt>
+            <dd>{formatAda(d.deposit, 2)} ADA</dd>
+          </div>
+          <div>
+            <dt>ID del pago</dt>
+            <dd>
+              <code className="addr">{stream.id}</code>
+            </dd>
+          </div>
+        </dl>
+      )}
     </article>
   );
 }
