@@ -439,12 +439,17 @@ function Dashboard({ provider }: { provider: Provider }) {
       const pc = prevConfig.current;
       if (pc) {
         if (pc.paused !== cfg.paused)
-          note("gov", cfg.paused ? "Protocolo en pausa: cobros y altas detenidos" : "Protocolo reanudado");
+          note(
+            "gov",
+            cfg.paused
+              ? "Protocolo en pausa: no se abren streams nuevos (cobrar y cancelar siguen funcionando)"
+              : "Protocolo reanudado",
+          );
         if (pc.feeBps !== cfg.feeBps) note("gov", `Comisión cambiada: ${pc.feeBps} → ${cfg.feeBps} bps`);
         if (!pc.pending && cfg.pending)
           note(
             "gov",
-            `Propuesta de cambio: pausa=${cfg.pending.paused}, fee=${cfg.pending.feeBps} bps (time-lock)`,
+            `Cambio anunciado: pausa=${cfg.pending.paused}, fee=${cfg.pending.feeBps} bps, aplicable desde ${new Date(cfg.pending.applyAfter).toLocaleString()}`,
           );
       }
       prevConfig.current = cfg;
@@ -870,12 +875,10 @@ function Dashboard({ provider }: { provider: Provider }) {
                 </small>
                 <button
                   className="btn-primary wide big"
-                  disabled={!!busy || claimable.length === 0 || (config?.paused ?? false)}
+                  disabled={!!busy || claimable.length === 0}
                   onClick={claimAll}
                 >
-                  {config?.paused
-                    ? "Protocolo en pausa"
-                    : claimable.length > 1
+                  {claimable.length > 1
                       ? `Cobrar todo (${claimable.length} streams)`
                       : `Cobrar ${formatAda(m.availableMine, 2)} ADA`}
                 </button>
@@ -1415,7 +1418,7 @@ function StreamCard({
   const isRecipient = paymentKeyHash(d.recipient) === session.pkh;
   const isSender = paymentKeyHash(d.sender) === session.pkh;
   const done = now >= d.end;
-  const status = paused ? "en pausa" : done ? "terminado" : now < d.start ? "programado" : "activo";
+  const status = done ? "terminado" : now < d.start ? "programado" : "activo";
   const perHour = (Number(d.total) / 1e6 / (d.end - d.start)) * 3_600_000;
   const [confirming, setConfirming] = useState(false);
   // Cancel pays what accrues by the tx's upper bound (never less than now).
@@ -1524,9 +1527,9 @@ function StreamCard({
           {isRecipient && (
             <button
               className="btn-primary"
-              disabled={disabled || paused || available <= 0n}
+              disabled={disabled || available <= 0n}
               onClick={claim}
-              title={paused ? "Protocolo en pausa: los cobros están deshabilitados" : ""}
+              title={paused ? "El protocolo está en pausa, pero lo ganado siempre se puede cobrar" : ""}
             >
               Cobrar {formatAda(available, 2)} ADA
             </button>
@@ -1624,6 +1627,14 @@ function Governance({
         await waitForTx(session.provider, tx);
         applyAfter = proposal.applyAfter;
       }
+      if (applyAfter - Date.now() > 5 * 60_000) {
+        // A real time-lock (e.g. 24 h): announce now, apply later.
+        note(
+          "mine",
+          `Cambio anunciado (pausa=${target.paused}, fee=${target.feeBps} bps). Se puede aplicar desde ${new Date(applyAfter).toLocaleString()}`,
+        );
+        return;
+      }
       step(`time-lock hasta las ${new Date(applyAfter).toLocaleTimeString()}`);
       await waitUntilChain(session.provider, applyAfter);
       step("aplicando");
@@ -1644,9 +1655,19 @@ function Governance({
         )}
       </div>
       {config?.pending && (
-        <p className="small muted">
-          Pendiente: pausa={String(config.pending.paused)}, fee={config.pending.feeBps} bps
-        </p>
+        <div className="hint-warn small">
+          Cambio anunciado: pausa={config.pending.paused ? "sí" : "no"}, fee={config.pending.feeBps} bps.
+          Aplicable desde {new Date(config.pending.applyAfter).toLocaleString()}.
+          {isAdmin && Date.now() >= config.pending.applyAfter && (
+            <button
+              className="btn-link"
+              disabled={disabled}
+              onClick={() => change({ paused: config.pending!.paused, feeBps: config.pending!.feeBps }, "Aplicando cambio")}
+            >
+              Aplicar ahora
+            </button>
+          )}
+        </div>
       )}
       {config && isAdmin ? (
         <>
@@ -1684,11 +1705,15 @@ function Governance({
               Fijar
             </button>
           </div>
-          <p className="small muted">Propuesta + time-lock de Settings (contracts-library): ~3 min.</p>
+          <p className="small muted">
+            Todo cambio se anuncia primero y se aplica después del time-lock de Settings (contracts-library).
+            La pausa solo frena streams nuevos: cobrar y cancelar siguen funcionando.
+          </p>
         </>
       ) : (
         <p className="small muted">
-          Pausa y comisión las controla la clave admin, con time-lock. La comisión nunca puede superar el
+          Pausa y comisión las controla la clave admin, siempre con aviso previo (time-lock). La pausa
+          solo frena streams nuevos: lo ganado siempre se puede cobrar. La comisión nunca puede superar el
           tope fijado en el contrato.
         </p>
       )}

@@ -40,8 +40,9 @@ address: _install
 
 # Launch the Settings instance (unpaused, fee <fee> bps) owned by your wallet's
 # key and save the deployment to ../deployments/<network>.json. Streams are
-# bound to it. <delay> is the minimum ms between propose and apply.
-settings-init delay="0" fee="30": _install
+# bound to it. <delay> is the minimum ms between propose and apply: 24 h by
+# default (users see every change before it applies); use 0 on a local devnet.
+settings-init delay="86400000" fee="30": _install
     npx tsx src/cli.ts settings-init {{delay}} {{fee}}
 
 # Change the creation fee (basis points, capped on-chain by max_fee_bps).

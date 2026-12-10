@@ -102,37 +102,44 @@ Rules:
 1. Settings is present, `pause_protocol = False`, `0 <= fee_bps <= max_fee_bps`.
 2. `seed` is spent; exactly one token of the stream policy is minted, quantity
    1, named `blake2b_256(tx_id ++ u16be(index))`.
-3. Exactly one output holds that NFT. It sits at the stream script (payment
-   credential), has no reference script and an inline `StreamDatum` with
-   `withdrawn = 0`, `total > 0`, `start < end`, `deposit >= min_deposit`, an
-   asset that is not the stream NFT, and ADA only as `("", "")`.
+3. Exactly one output holds that NFT. It sits at **exactly** the bare stream
+   script address (no stake credential, I15), has no reference script and an
+   inline `StreamDatum` with `withdrawn = 0`, `total > 0`, `start < end`,
+   `deposit >= min_deposit`, an asset that is not the stream NFT, and ADA only
+   as `("", "")`. Sender and recipient are well-formed (28-byte payment hash;
+   no stake credential or an inline 28-byte one; no pointers), the asset policy
+   is empty or 28 bytes and the asset name at most 32 bytes (I14): a stream can
+   always be paid out and closed.
 4. Its value is **exactly** `deposit lovelace + total of the asset + the NFT`.
-5. If `fee = floor(total * fee_bps / 10000) > 0`, some output at `treasury`
+5. If `fee = ceil(total * fee_bps / 10000) > 0`, some output at `treasury`
    holds at least `fee` of the streamed asset. One stream per creation
    transaction, so a single fee output cannot pay for two streams.
 
 The fee is charged once, at creation, rather than on every claim: a per-claim
 fee would create treasury outputs below the ledger's min-ADA for small claims
 and would make every claim more expensive. The fee is locked in at creation:
-a later fee change never affects existing streams.
+a later fee change never affects existing streams. It rounds **up**, so any
+stream pays at least one unit whenever `fee_bps > 0`: splitting a payment into
+many tiny streams never avoids the fee.
 
 ### Claim (spend `Claim`)
 
 Inputs: the stream UTxO (+ recipient's wallet for fees/collateral).
-Reference input: Settings. Outputs: the continuing stream UTxO, the claimed
-funds wherever the recipient wants, change.
+No reference input: **Claim does not read Settings.** Outputs: the continuing
+stream UTxO, the claimed funds wherever the recipient wants, change.
 
 Rules (with `now` = the **finite lower bound** of the validity range):
 1. The spent UTxO holds exactly one stream NFT of this script; it is the only
    input from this script in the transaction.
-2. `pause_protocol = False`.
+2. (Settings is not read: claims work while paused, §5.)
 3. The recipient's payment credential authorizes the transaction.
 4. `delta = accrued(now) - withdrawn > 0`.
 5. **Partial claim** (`accrued(now) < total`): no stream NFT is minted or
    burned, and rule 6 applies.
    **Final claim** (`accrued(now) = total`): the stream closes in the same
    transaction. The stream NFT is burned (exactly `-1` of this stream's token)
-   and an output at the sender's address holds at least `deposit` lovelace.
+   and an output at the sender's address holds at least `deposit` lovelace
+   and carries the inline datum `<stream token name>` (I16).
    No continuing output is needed (I13).
 6. (Partial claim) Exactly one output holds the stream NFT. It is at the **same full address**
    (payment and stake credential), has no reference script, its datum equals
@@ -161,7 +168,8 @@ Rules (with `now` = the **finite upper bound** of the validity range):
 3. The stream NFT is burned (exactly `-1` of this stream's token, nothing else
    of the policy).
 4. With `owed = accrued(now) - withdrawn`, if `owed > 0` an output at the
-   recipient's address holds at least `owed` of the streamed asset.
+   recipient's address holds at least `owed` of the streamed asset and carries
+   the inline datum `<stream token name>` (I16).
 5. Settings is **not read**.
 
 Using the upper bound is deliberate: the ledger rejects a transaction after its
@@ -173,11 +181,18 @@ everything; normally the recipient's final claim closes it.
 
 ## 5. Pause
 
-While `pause_protocol = True`, **Create and Claim fail; Cancel keeps working.**
-This is a product decision: pausing exists to stop new exposure when something
-looks wrong, not to trap anyone's money. The sender can always unwind a stream
-(which also pays the recipient everything accrued), and Cancel does not even
-read Settings, so it works if the Settings UTxO is ever unavailable.
+While `pause_protocol = True`, **only Create fails. Claim and Cancel keep
+working.** Pausing exists to stop new exposure when something looks wrong, never
+to hold anyone's money: a worker can always take what has accrued, and an
+employer can always unwind a stream. Neither Claim nor Cancel reads Settings, so
+they also keep working if the Settings UTxO is malformed or unavailable. (An
+earlier version also blocked Claim; the December 2026 audit flagged that the
+admin key could then hold back accrued wages, finding M1.)
+
+Every governance change is announced first: Settings' propose → apply has a
+minimum delay (`applyDelay`). `settings-init` defaults to 24 h on public
+networks; a pending change is visible to everyone in the app before it can be
+applied.
 
 ## 6. Invariants
 
@@ -192,10 +207,13 @@ read Settings, so it works if the Settings UTxO is ever unavailable.
 | I7 | The continuing output keeps the full script address, stake credential included (no "twin" output elsewhere). | Claim rule 6 |
 | I8 | Only UTxOs holding a stream NFT are streams; the NFT can only be minted next to a valid datum and value. Forged look-alike UTxOs are never spendable as streams. | Create rules 2–4, Claim/Cancel rule 1 |
 | I9 | One stream per transaction (no double satisfaction across streams). | Claim/Cancel rule 1, Create rule 2 |
-| I10 | Pause respected: no Create or Claim while paused; Cancel always available. | Create rule 1, Claim rule 2, §5 |
+| I10 | Pause stops new streams only: no Create while paused; Claim and Cancel always available and independent of Settings. | Create rule 1, §5 |
 | I11 | Governance cannot set a fee above `max_fee_bps`. | Create rule 1 |
 | I12 | The creation fee reaches the treasury. | Create rule 5 |
 | I13 | The final claim closes the stream: NFT burned, deposit back to the sender. | Claim rule 5 |
+| I14 | Streams are always closable: well-formed sender/recipient addresses and asset id. | Create rule 3 |
+| I15 | Streams live at the bare script address, so they are always discoverable. | Create rule 3 |
+| I16 | Payouts outside the stream UTxO (Cancel payout, final-claim deposit) carry the stream id as inline datum: no double satisfaction with other contracts. | Claim rule 5, Cancel rule 4 |
 
 Each invariant has negative tests in `caudal.ak` (`create_fails_*`,
 `claim_fails_*`, `cancel_fails_*`).
@@ -210,3 +228,17 @@ Each invariant has negative tests in `caudal.ak` (`create_fails_*`,
 - The DAO-governed Settings authority is a drop-in change (a script credential
   as the Settings propose/apply authority) and is not part of the stream
   validator.
+
+## 8. Security audit (December 2026)
+
+An independent review of commit `e5a763b` found no way to steal funds. Its
+findings and their fixes, each with tests named `audit_*` in `caudal.ak`:
+
+| # | Severity | Finding | Fix |
+|---|---|---|---|
+| M1 | Medium | Pausing (or a malformed Settings value) froze accrued wages. | Claim no longer reads Settings (I10). |
+| B1 | Low | Governance time-lock defaulted to 0. | `settings-init` defaults to 24 h; the app shows pending changes. |
+| B2 | Low | Malformed addresses could create unclosable streams. | Create validates addresses and asset id (I14). |
+| B3 | Low | Untagged payouts allowed double satisfaction with other contracts. | Payouts carry the stream id (I16). |
+| B4 | Low | Fee rounded to 0 on tiny streams. | Fee rounds up. |
+| B5 | Low | Streams with a stake credential were valid but invisible to the app. | Create requires the bare script address (I15). |

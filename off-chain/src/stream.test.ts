@@ -45,9 +45,10 @@ describe("Caudal math (mirrors on-chain)", () => {
     }
   });
 
-  it("charges the creation fee in basis points, floored", () => {
+  it("charges the creation fee in basis points, rounded up", () => {
     expect(creationFee(1_000_000_000n, 30)).toBe(3_000_000n);
-    expect(creationFee(333n, 30)).toBe(0n);
+    expect(creationFee(333n, 30)).toBe(1n);
+    expect(creationFee(333n, 0)).toBe(0n);
   });
 });
 

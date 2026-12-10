@@ -78,6 +78,11 @@ export const TX_TTL_MS = 120_000;
 
 /** Lovelace to put in a plain payment output when the amount is below min-ADA. */
 const MIN_PLAIN_OUTPUT = 1_000_000n;
+/** A payout carrying the stream-id tag (inline datum) needs a bit more ADA. */
+const MIN_TAGGED_OUTPUT = 1_500_000n;
+
+/** The inline datum that tags a payout with its stream (on-chain I13/I16). */
+const streamTag = (id: string) => ({ type: "inline" as const, data: { type: "Mesh" as const, content: id } });
 
 // ------------------------------- pure helpers ---------------------------------
 
@@ -90,7 +95,8 @@ export function accrued(total: bigint, start: number, end: number, now: number):
 
 /** Mirror of on-chain `creation_fee`. */
 export function creationFee(total: bigint, feeBps: number): bigint {
-  return (total * BigInt(feeBps)) / BPS_DENOMINATOR;
+  // Rounded up, like on-chain: a positive stream always pays when bps > 0.
+  return (total * BigInt(feeBps) + BPS_DENOMINATOR - 1n) / BPS_DENOMINATOR;
 }
 
 /** Mirror of on-chain `stream_token_name`: blake2b_256(tx_id ++ u16be(index)). */
@@ -390,7 +396,7 @@ export class CaudalContract {
     const amount = newWithdrawn - datum.withdrawn;
     if (amount <= 0n) throw new Error("Nothing to claim yet.");
 
-    const settingsUtxo = (await this.settings()).utxo;
+    // Claim does not read Settings: it works while the protocol is paused.
     const unit = assetUnit(datum);
 
     if (newWithdrawn === datum.total) {
@@ -409,8 +415,12 @@ export class CaudalContract {
           redeemer: { data: mConStr1([]) }, // Close
           assets: { [stream.id]: -1n },
         }),
-        output({ address: datum.sender, value: { lovelace: datum.deposit }, label: "deposit" }),
-        referenceInput({ utxo: settingsUtxo, label: "settings" }),
+        output({
+          address: datum.sender,
+          value: { lovelace: datum.deposit },
+          datum: streamTag(stream.id),
+          label: "deposit",
+        }),
         validity({ from: at, until: at + TX_TTL_MS }),
         guard.pubKey({ address: datum.recipient }),
       ];
@@ -439,7 +449,6 @@ export class CaudalContract {
         },
         label: "continuation",
       }),
-      referenceInput({ utxo: settingsUtxo, label: "settings" }),
       validity({ from: at, until: at + TX_TTL_MS }),
       guard.pubKey({ address: datum.recipient }),
     ];
@@ -483,8 +492,9 @@ export class CaudalContract {
           address: datum.recipient,
           value:
             unit === "lovelace"
-              ? { lovelace: owed > MIN_PLAIN_OUTPUT ? owed : MIN_PLAIN_OUTPUT }
+              ? { lovelace: owed > MIN_TAGGED_OUTPUT ? owed : MIN_TAGGED_OUTPUT }
               : { [unit]: owed },
+          datum: streamTag(stream.id),
           label: "payout",
         }),
       );

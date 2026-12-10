@@ -3,7 +3,7 @@ use aiken/collection/list
 use aiken/crypto.{blake2b_256}
 use aiken/interval.{Finite}
 use aiken/primitive/bytearray
-use cardano/address.{Address, Script}
+use cardano/address.{Address, Inline, Pointer, Script, VerificationKey}
 use cardano/assets.{
   AssetName, Assets, PolicyId, ada_asset_name, ada_policy_id, add, from_asset,
   from_lovelace, lovelace_of, quantity_of, tokens,
@@ -13,11 +13,13 @@ use cardano/transaction.{
   placeholder,
 }
 use contracts_library/authorization
+use contracts_library/settings/types.{SettingsDatum}
 use helpers.{
-  attacker_pkh, key_address, mock_output_reference, recipient_address,
-  recipient_pkh, sender_address, sender_pkh, stake_pkh, stream_address,
-  stream_address_with_stake, test_settings_policy, test_settings_token_name,
-  test_stream_hash, treasury_address, wallet_input, with_settings,
+  attacker_pkh, key_address, mock_output_reference, mock_settings_input,
+  recipient_address, recipient_pkh, sender_address, sender_pkh, stake_pkh,
+  stream_address, stream_address_with_stake, test_settings_policy,
+  test_settings_token_name, test_stream_hash, treasury_address, wallet_input,
+  with_settings,
 }
 use protocol_settings
 
@@ -107,9 +109,27 @@ pub fn accrued(total: Int, start: Int, end: Int, now: Int) -> Int {
   }
 }
 
-/// Protocol fee charged at creation. Floored.
+/// Protocol fee charged at creation. Rounded UP, so any stream of a positive
+/// total pays at least 1 unit whenever `fee_bps > 0` (no fee evasion by
+/// splitting into many tiny streams).
 pub fn creation_fee(total: Int, fee_bps: Int) -> Int {
-  total * fee_bps / bps_denominator
+  ( total * fee_bps + bps_denominator - 1 ) / bps_denominator
+}
+
+/// An address a real transaction can pay to and sign for: 28-byte payment
+/// hash, and no stake credential or an inline 28-byte one. A malformed address
+/// in a stream would make it impossible to close (I14).
+pub fn well_formed_address(a: Address) -> Bool {
+  let payment_ok = when a.payment_credential is {
+    VerificationKey(h) -> bytearray.length(h) == 28
+    Script(h) -> bytearray.length(h) == 28
+  }
+  payment_ok && when a.stake_credential is {
+    None -> True
+    Some(Inline(VerificationKey(h))) -> bytearray.length(h) == 28
+    Some(Inline(Script(h))) -> bytearray.length(h) == 28
+    Some(Pointer { .. }) -> False
+  }
 }
 
 /// The exact value a stream UTxO holds when `remaining` of the streamed asset
@@ -199,23 +219,10 @@ validator stream(
     )
 
     when redeemer is {
-      Claim -> {
-        let config = protocol_settings.read(
-          tx,
-          settings_policy,
-          settings_token_name,
-        )
-        validate_claim(
-          config.pause_protocol,
-          datum,
-          own_output,
-          own_hash,
-          token,
-          tx,
-        )
-      }
-      // Cancel does not read Settings: it works while paused and even if the
-      // Settings UTxO is gone (spec: "Pause").
+      // Neither Claim nor Cancel reads Settings: pausing (or a broken Settings
+      // UTxO) can stop new streams, never money that is already streaming.
+      // The worker can always take what has accrued (spec: "Pause").
+      Claim -> validate_claim(datum, own_output, own_hash, token, tx)
       Cancel -> validate_cancel(datum, own_hash, token, tx)
     }
   }
@@ -257,7 +264,9 @@ fn validate_create(
     outputs,
     fn(output) { quantity_of(output.value, policy_id, token) > 0 },
   )
-  expect out.address.payment_credential == Script(policy_id)
+  // I15 — the stream lives at the bare script address (no stake credential),
+  // so the app always finds it by address.
+  expect out.address == Address(Script(policy_id), None)
   expect out.reference_script == None
   expect InlineDatum(raw) = out.datum
   expect datum: StreamDatum = raw
@@ -267,6 +276,13 @@ fn validate_create(
   expect datum.total > 0
   expect datum.start < datum.end
   expect datum.deposit >= min_deposit
+  // I14 — sender and recipient can actually be paid and sign; the asset id
+  // has valid lengths.
+  expect well_formed_address(datum.sender)
+  expect well_formed_address(datum.recipient)
+  let policy_len = bytearray.length(datum.asset_policy)
+  expect policy_len == 0 || policy_len == 28
+  expect bytearray.length(datum.asset_name) <= 32
   // The streamed asset is never the stream NFT itself, and ADA is only ever
   // ("", "").
   expect datum.asset_policy != policy_id
@@ -297,7 +313,6 @@ fn validate_create(
 /// so a finished stream never needs a second transaction (and a continuation
 /// holding only the deposit can never fall under the ledger's min-ADA).
 fn validate_claim(
-  paused: Bool,
   datum: StreamDatum,
   own_output: Output,
   own_hash: PolicyId,
@@ -315,8 +330,6 @@ fn validate_claim(
       }
     = tx
 
-  // I10 — no claims while paused.
-  expect !paused
   // I4 — only the recipient may claim (key signature or script via withdraw-0).
   expect
     authorization.is_authorized(
@@ -337,12 +350,16 @@ fn validate_claim(
     // I13 — final claim closes the stream: the NFT is burned...
     expect [Pair(name, -1)] = tokens(mint, own_hash) |> dict.to_pairs
     expect name == token
-    // ...and the sender gets the deposit back. I9 (one stream per tx) keeps
-    // this output from being counted twice.
+    // ...and the sender gets the deposit back, in an output tagged with this
+    // stream's id (I13). I9 rules out sharing it with another Caudal stream;
+    // the tag rules out sharing it with any other contract.
+    let tag: Data = token
     list.any(
       outputs,
       fn(output) {
-        output.address == datum.sender && lovelace_of(output.value) >= datum.deposit
+        output.address == datum.sender && output.datum == InlineDatum(tag) && lovelace_of(
+          output.value,
+        ) >= datum.deposit
       },
     )
   } else {
@@ -432,11 +449,13 @@ fn validate_cancel(
   expect [Pair(name, -1)] = tokens(mint, own_hash) |> dict.to_pairs
   expect name == token
 
-  // The recipient gets what it is owed.
+  // The recipient gets what it is owed, in an output tagged with this
+  // stream's id, so no other contract can count the same payment (I16).
+  let tag: Data = token
   owed <= 0 || list.any(
     outputs,
     fn(output) {
-      output.address == datum.recipient && quantity_of(
+      output.address == datum.recipient && output.datum == InlineDatum(tag) && quantity_of(
         output.value,
         datum.asset_policy,
         datum.asset_name,
@@ -504,6 +523,12 @@ fn pay(addr: Address, lovelace: Int) -> Output {
     datum: NoDatum,
     reference_script: None,
   }
+}
+
+/// A payout tagged with the stream id, as Cancel and the final claim require.
+fn pay_tagged(addr: Address, lovelace: Int) -> Output {
+  let tag: Data = token()
+  Output { ..pay(addr, lovelace), datum: InlineDatum(tag) }
 }
 
 fn run_mint(redeemer: MintAction, tx: Transaction) -> Bool {
@@ -732,7 +757,7 @@ fn final_claim_tx(
     inputs: [stream_input(datum)],
     outputs: [
       pay(recipient_address(), datum.total - datum.withdrawn),
-      pay(sender_address(), to_sender),
+      pay_tagged(sender_address(), to_sender),
     ],
     mint: from_asset(test_stream_hash, token(), burn),
     validity_range: interval.between(now, now + 60_000),
@@ -859,7 +884,8 @@ test claim_fails_twice_at_same_time() fail {
   )
 }
 
-test claim_fails_when_paused() fail {
+test claim_works_while_paused() {
+  // Pausing stops new streams, never wages already streaming (audit M1).
   run_spend(
     base_datum(),
     Claim,
@@ -986,7 +1012,7 @@ fn cancel_tx(
     ..placeholder,
     inputs: [stream_input(datum)],
     outputs: [
-      pay(recipient_address(), to_recipient),
+      pay_tagged(recipient_address(), to_recipient),
       pay(sender_address(), locked - to_recipient),
     ],
     mint: from_asset(test_stream_hash, token(), -1),
@@ -1125,4 +1151,249 @@ fn is_sorted(xs: List<Int>) -> Bool {
 test stream_token_name_is_stable() {
   // Cross-checked off-chain in off-chain/src/stream.test.ts (same seed).
   stream_token_name(mock_output_reference(5)) == #"611e3aae7d79620dfbd3ac59ecfde56276be1b281dcec05c85e80eed9251091d"
+}
+
+// --- Security audit (Dec 2026) -----------------------------------------------
+// Findings of the independent audit, each with the test that reproduced it,
+// now expecting the fixed behaviour. See spec/caudal.md §8.
+
+// M1 — pausing must never freeze wages that already accrued.
+
+test audit_m1_final_claim_works_while_paused() {
+  let datum = base_datum()
+  run_spend(
+    datum,
+    Claim,
+    final_claim_tx(datum, 9_000_000, datum.deposit, -1)
+      |> with_settings(True, fee_bps),
+  )
+}
+
+pub type NotACaudalConfig {
+  config: Int,
+}
+
+test audit_m1_malformed_settings_cannot_brick_claims() {
+  // Governance writes a Settings value that is not a CaudalConfig. Claims do
+  // not read Settings, so they keep working.
+  let bad: Data = NotACaudalConfig { config: 42 }
+  let settings = Input {
+    ..mock_settings_input(False, fee_bps),
+    output: Output {
+      ..mock_settings_input(False, fee_bps).output,
+      datum: InlineDatum(
+        SettingsDatum { current: bad, next: None, next_apply: None },
+      ),
+    },
+  }
+  let tx = Transaction {
+    ..claim_tx(base_datum(), 1_500_000, 500_000_000, recipient_pkh),
+    reference_inputs: [settings],
+  }
+  run_spend(base_datum(), Claim, tx)
+}
+
+test audit_m1_claim_works_without_settings() {
+  let tx = Transaction {
+    ..claim_tx(base_datum(), 1_500_000, 500_000_000, recipient_pkh),
+    reference_inputs: [],
+  }
+  run_spend(base_datum(), Claim, tx)
+}
+
+test audit_m1_cancel_still_works_while_paused() {
+  run_spend(
+    base_datum(),
+    Cancel,
+    cancel_tx(base_datum(), 8_000_000, 9_000_000, 1_000_000_000, sender_pkh)
+      |> with_settings(True, fee_bps),
+  )
+}
+
+// B2 — malformed addresses in the datum (impossible to close).
+
+test audit_b2_create_rejects_short_sender_hash() fail {
+  let datum = StreamDatum { ..base_datum(), sender: key_address(#"aa") }
+  run_mint(Create { seed: seed_ref }, create_tx(datum))
+}
+
+test audit_b2_create_rejects_short_recipient_hash() fail {
+  let datum = StreamDatum { ..base_datum(), recipient: key_address(#"bb") }
+  run_mint(Create { seed: seed_ref }, create_tx(datum))
+}
+
+test audit_b2_create_rejects_pointer_stake() fail {
+  let datum = StreamDatum {
+    ..base_datum(),
+    recipient: Address {
+      ..recipient_address(),
+      stake_credential: Some(
+        Pointer { slot_number: 1, transaction_index: 0, certificate_index: 0 },
+      ),
+    },
+  }
+  run_mint(Create { seed: seed_ref }, create_tx(datum))
+}
+
+test audit_b2_create_rejects_bad_asset_policy() fail {
+  let datum = StreamDatum {
+    ..base_datum(),
+    asset_policy: #"0102",
+    asset_name: "X",
+  }
+  run_mint(Create { seed: seed_ref }, create_tx(datum))
+}
+
+test audit_b2_create_accepts_inline_stake() {
+  let datum = StreamDatum {
+    ..base_datum(),
+    recipient: Address {
+      ..recipient_address(),
+      stake_credential: Some(Inline(VerificationKey(stake_pkh))),
+    },
+  }
+  run_mint(Create { seed: seed_ref }, create_tx(datum))
+}
+
+// B3 — payouts must carry the stream id (double satisfaction across
+// protocols).
+
+test audit_b3_cancel_rejects_untagged_payout() fail {
+  let tx = cancel_tx(
+    base_datum(),
+    1_400_000,
+    1_500_000,
+    500_000_000,
+    sender_pkh,
+  )
+  run_spend(
+    base_datum(),
+    Cancel,
+    Transaction {
+      ..tx,
+      outputs: [
+        pay(recipient_address(), 500_000_000),
+        pay(sender_address(), 502_000_000),
+      ],
+    },
+  )
+}
+
+test audit_b3_cancel_rejects_payout_tagged_for_another_stream() fail {
+  let other: Data = #"00"
+  let tx = cancel_tx(
+    base_datum(),
+    1_400_000,
+    1_500_000,
+    500_000_000,
+    sender_pkh,
+  )
+  run_spend(
+    base_datum(),
+    Cancel,
+    Transaction {
+      ..tx,
+      outputs: [
+        Output {
+          ..pay(recipient_address(), 500_000_000),
+          datum: InlineDatum(other),
+        },
+      ],
+    },
+  )
+}
+
+test audit_b3_final_claim_rejects_untagged_deposit() fail {
+  let datum = StreamDatum { ..base_datum(), withdrawn: 999_999_999 }
+  let tx = final_claim_tx(datum, 9_000_000, datum.deposit, -1)
+  run_spend(
+    datum,
+    Claim,
+    Transaction {
+      ..tx,
+      outputs: [
+        pay(recipient_address(), 1),
+        pay(sender_address(), datum.deposit),
+      ],
+    },
+  )
+}
+
+// B4 — the fee rounds up: no free tiny streams.
+
+test audit_b4_fee_rounds_up() {
+  and {
+    creation_fee(333, 30) == 1,
+    creation_fee(1, 1) == 1,
+    creation_fee(1_000_000_000, 30) == 3_000_000,
+    creation_fee(1_000_000_000, 0) == 0,
+  }
+}
+
+test audit_b4_tiny_token_stream_must_pay_fee() fail {
+  let usd = #"55555555555555555555555555555555555555555555555555555555"
+  let datum = StreamDatum {
+    ..base_datum(),
+    asset_policy: usd,
+    asset_name: "USDM",
+    total: 333,
+  }
+  run_mint(
+    Create { seed: seed_ref },
+    Transaction { ..create_tx(datum), outputs: [stream_utxo(datum)] },
+  )
+}
+
+// B5 — a stream at the script address plus a stake credential would be
+// invisible to the app: refused.
+
+test audit_b5_create_rejects_stream_with_stake_credential() fail {
+  let datum = base_datum()
+  let tx = Transaction {
+    ..create_tx(datum),
+    outputs: [
+      Output {
+        ..stream_utxo(datum),
+        address: stream_address_with_stake(sender_pkh),
+      },
+      pay(treasury_address(), creation_fee(datum.total, fee_bps)),
+    ],
+  }
+  run_mint(Create { seed: seed_ref }, tx)
+}
+
+// Positive controls kept from the audit.
+
+test audit_ok_claim_backdated_lower_bound_is_harmless() {
+  run_spend(
+    base_datum(),
+    Claim,
+    claim_tx(base_datum(), 1_200_000, 200_000_000, recipient_pkh),
+  )
+}
+
+test audit_ok_one_ms_stream() {
+  let datum = StreamDatum { ..base_datum(), start: 0, end: 1, total: 1 }
+  run_spend(datum, Claim, final_claim_tx(datum, 1, datum.deposit, -1))
+}
+
+test audit_ok_cannot_steal_deposit_via_final_claim() fail {
+  let datum = StreamDatum { ..base_datum(), withdrawn: 999_999_999 }
+  let tx = final_claim_tx(datum, 9_000_000, datum.deposit, -1)
+  run_spend(
+    datum,
+    Claim,
+    Transaction {
+      ..tx,
+      outputs: [pay_tagged(key_address(attacker_pkh), 1 + datum.deposit)],
+    },
+  )
+}
+
+test audit_ok_cancel_by_attacker_fails() fail {
+  run_spend(
+    base_datum(),
+    Cancel,
+    cancel_tx(base_datum(), 1_400_000, 1_500_000, 500_000_000, attacker_pkh),
+  )
 }

@@ -191,6 +191,14 @@ async function setConfig(change: { paused?: boolean; feeBps?: number }): Promise
     await waitForTx(provider, proposal.built.txHash, address);
     applyAfter = proposal.applyAfter;
   }
+  if (applyAfter - Date.now() > 10 * 60_000) {
+    // A real time-lock: the change is announced; run the same command again
+    // after applyAfter to apply it.
+    console.log(
+      `Announced. It can be applied from ${new Date(applyAfter).toISOString()}: run this command again then.`,
+    );
+    return;
+  }
   console.log(`Waiting until ${new Date(applyAfter).toISOString()} to apply it…`);
   await waitUntil(provider, applyAfter);
   const apply = await settings.apply();

@@ -29,12 +29,15 @@ Admin ──(propone + aplica)──▶ Settings: { pausa, comisión }   ◀─�
   cobro es exacto). El UTxO se recrea en la misma dirección con el datum
   actualizado y el valor exacto.
 - **Cancel:** solo el emisor. Paga lo acumulado al trabajador, quema el NFT y
-  devuelve el resto. **Funciona aunque el protocolo esté en pausa**: los fondos
-  nunca quedan atrapados.
+  devuelve el resto.
+- **Pausa:** solo frena la creación de streams nuevos. **Cobrar y cancelar
+  funcionan siempre**, aunque el protocolo esté en pausa: el admin nunca puede
+  retener sueldos ya ganados.
 - **Gobernanza:** pausa y comisión viven en un **Settings** de la
   [contracts-library](https://github.com/input-output-hk/contracts-library) de
   IOG, que el contrato lee como input de referencia. Cada cambio se propone y se
-  aplica después de un time-lock. La comisión tiene un tope fijo en el script
+  aplica después de un time-lock (24 h por defecto en redes públicas), así que
+  todos ven el cambio antes de que entre en vigor. La comisión tiene un tope fijo en el script
   (`max_fee_bps`), así que ni el admin puede subirla por encima.
 - **Modelo de negocio:** 0,30 % (30 bps) al crear el stream, a la tesorería,
   más un plan SaaS para empresas (panel, reportes, nómina multi-empleado).
@@ -54,7 +57,7 @@ just devnet
 # 2. Terminal B: billetera admin + lanzar el protocolo (una sola vez por devnet)
 cp off-chain/.env.example off-chain/.env.local
 just -f off-chain/Justfile new-wallet        # copiá las 24 palabras en MNEMONIC= de off-chain/.env.local
-just -f off-chain/Justfile settings-init     # crea Settings (fee 30 bps) y escribe deployments/devnet.json
+just -f off-chain/Justfile settings-init 0   # crea Settings (fee 30 bps, sin time-lock para la demo) y escribe deployments/devnet.json
 
 # 3. Terminal B: la app web
 just frontend                                # http://localhost:5173
@@ -68,8 +71,8 @@ En la app, en devnet:
    contador subir en vivo.
 3. Pasá a **Trabajador**, fondealo y tocá **Cobrar**.
 4. **Admin del protocolo:** pegá el MNEMONIC de `off-chain/.env.local` y probá
-   **Pausar** (tarda ~3 min por el time-lock). Con el protocolo en pausa,
-   Cobrar se rechaza y Cancelar sigue funcionando.
+   **Pausar** (tarda ~3 min). Con el protocolo en pausa no se pueden abrir
+   streams nuevos, pero Cobrar y Cancelar siguen funcionando.
 
 Todo también se puede hacer por CLI:
 
@@ -87,13 +90,14 @@ Si reiniciás el devnet, la cadena arranca de cero: corré `settings-init` de nu
 
 ```bash
 just build   # Aiken → blueprint, librería off-chain, bundle del frontend
-just test    # 47 tests Aiken + unit tests TS + e2e completo en un devnet efímero
+just test    # 71 tests Aiken + 22 unit tests TS + e2e completo en un devnet efímero
 ```
 
 El e2e (`off-chain/src/stream.integration.test.ts`) levanta un devnet y recorre
 el ciclo completo: lanzar Settings, crear un stream, un extraño intenta cobrar
-(rechazado), el trabajador cobra, se pausa el protocolo, el cobro se rechaza y
-la cancelación paga al trabajador.
+(rechazado), el trabajador cobra, un stream corto se cobra entero después de
+terminar (se cierra solo y devuelve el depósito), se pausa el protocolo (crear
+se rechaza, cobrar sigue funcionando) y la cancelación paga al trabajador.
 
 Los tests on-chain (`on-chain/validators/caudal.ak`) cubren, entre otros: cobro
 por un tercero o por el emisor, cobrar más de lo acumulado o redondeando hacia
@@ -102,7 +106,10 @@ output, con otro datum, con otra credencial de stake o con tokens basura, dos
 streams en una misma transacción (doble satisfacción), UTxO falso sin NFT,
 cancelación sin quemar el NFT o con fecha retroactiva, creación con comisión
 impaga, depósito insuficiente, datum inválido o por encima del tope de
-comisión, y todo el comportamiento de pausa.
+comisión, y todo el comportamiento de pausa. Los tests `audit_*` reproducen
+cada hallazgo de la auditoría de seguridad de diciembre de 2026 (ningún robo de
+fondos posible; 1 hallazgo medio y 5 bajos, todos corregidos). Detalle en
+[`spec/caudal.md`](spec/caudal.md) §8.
 
 ## Red y direcciones
 

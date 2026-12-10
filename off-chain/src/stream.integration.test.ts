@@ -65,7 +65,7 @@ async function lovelaceOf(provider: YaciProvider, address: string): Promise<bigi
 }
 
 (canRun ? describe : describe.skip)("Caudal on a Yaci devnet", () => {
-  it("streams, claims, closes on the final claim, pauses, and cancels", async () => {
+  it("streams, claims, closes on the final claim, pauses (claims still work), and cancels", async () => {
     const provider = new YaciProvider(indexerUrl, adminUrl);
 
     // Three throwaway wallets, funded from the faucet (amounts in ADA).
@@ -131,7 +131,7 @@ async function lovelaceOf(provider: YaciProvider, address: string): Promise<bigi
     const workerCaudal = as(worker.wallet);
     const strangerCaudal = as(stranger.wallet);
 
-    // --- Create: 100 ADA over 3 minutes, starting now.
+    // --- Create: 100 ADA over 20 minutes (still flowing after the pause), starting now.
     const treasuryBefore = await lovelaceOf(provider, stranger.address);
     const now = await chainTime(provider);
     const total = 100_000_000n;
@@ -139,7 +139,7 @@ async function lovelaceOf(provider: YaciProvider, address: string): Promise<bigi
       recipient: worker.address,
       total,
       start: now,
-      end: now + 180_000,
+      end: now + 1_200_000,
     });
     await waitForTx(provider, await signAndSubmit(create));
     const [stream] = await poll(
@@ -199,17 +199,29 @@ async function lovelaceOf(provider: YaciProvider, address: string): Promise<bigi
       short!.datum.deposit,
     );
 
-    // --- Pause: claims are refused, Cancel still works.
+    // --- Pause: new streams are refused, but the worker can still claim what
+    // accrued (claims never read Settings) and the employer can still cancel.
     const proposal = await settings.proposePaused(true);
     await waitForTx(provider, await signAndSubmit(proposal.built));
     await waitUntil(provider, proposal.applyAfter);
     await waitForTx(provider, await signAndSubmit(await settings.apply()));
     expect((await settings.read()).paused).toBe(true);
     await wait(3_000);
-    await expect(workerCaudal.claim(afterClaim!)).rejects.toThrow();
+    const pausedNow = await chainTime(provider);
+    await expect(
+      employerCaudal.createStream({ recipient: worker.address, total: 5_000_000n, start: pausedNow, end: pausedNow + 60_000 }),
+    ).rejects.toThrow();
+
+    const { built: pausedClaim, amount: pausedAmount } = await workerCaudal.claim(afterClaim!);
+    expect(pausedAmount).toBeGreaterThan(0n);
+    await waitForTx(provider, await signAndSubmit(pausedClaim));
+    const afterPausedClaim = await poll(
+      () => workerCaudal.getStream(id),
+      (s) => s !== undefined && s.datum.withdrawn > afterClaim!.datum.withdrawn,
+    );
 
     const workerBefore = await lovelaceOf(provider, worker.address);
-    const { built: cancel, toRecipient } = await employerCaudal.cancel(afterClaim!);
+    const { built: cancel, toRecipient } = await employerCaudal.cancel(afterPausedClaim!);
     expect(toRecipient).toBeGreaterThan(0n);
     await waitForTx(provider, await signAndSubmit(cancel));
     await poll(
