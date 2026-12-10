@@ -78,18 +78,27 @@ export async function resolveNetwork(provider: Provider): Promise<NetworkInput> 
 
 export type Wallet = MeshWallet | BrowserWallet;
 
-/** Devnet demo roles, each a throwaway mnemonic kept in localStorage. */
+/**
+ * Devnet demo roles. Their mnemonics live in memory only: no seed phrase is
+ * ever written to localStorage (a pasted admin key is gone on reload).
+ */
 export type DemoRole = "employer" | "worker" | "admin";
 
-const storageKey = (role: DemoRole) => `caudal.devnet.${role}`;
+const memoryKeys = new Map<DemoRole, string[]>();
+// Older versions kept demo phrases in localStorage: wipe those copies.
+try {
+  for (const r of ["employer", "worker", "admin"]) localStorage.removeItem(`caudal.devnet.${r}`);
+} catch {
+  // storage unavailable: nothing to wipe
+}
 
 export function demoMnemonic(role: DemoRole): string[] | null {
-  const raw = localStorage.getItem(storageKey(role));
-  return raw ? raw.trim().split(/\s+/) : null;
+  return memoryKeys.get(role) ?? null;
 }
 
 export function setDemoMnemonic(role: DemoRole, words: string[]) {
-  localStorage.setItem(storageKey(role), words.join(" "));
+  if (NETWORK !== "devnet") throw new Error("Las billeteras demo solo existen en el devnet local.");
+  memoryKeys.set(role, words);
 }
 
 /**
@@ -100,6 +109,7 @@ export function setDemoMnemonic(role: DemoRole, words: string[]) {
  * derived: it is imported from off-chain/.env.local).
  */
 export function ensureDemoMnemonic(role: DemoRole): string[] {
+  if (NETWORK !== "devnet") throw new Error("Las billeteras demo solo existen en el devnet local.");
   const deployment = loadDeployment();
   if (NETWORK === "devnet" && deployment && role !== "admin") {
     // Fixed seed: the same wallets survive a redeploy or a devnet reset.

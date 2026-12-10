@@ -1,4 +1,12 @@
-import { Component, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  Component,
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 
 import {
   accrued,
@@ -71,7 +79,13 @@ const REFRESH_MS = 5_000;
 const ADA = 1_000_000n;
 
 type EventKind = "deposit" | "claim" | "close" | "gov" | "mine" | "info";
-type FeedItem = { id: number; kind: EventKind; text: string; tx?: string; at: number };
+type FeedItem = {
+  id: number;
+  kind: EventKind;
+  text: string;
+  tx?: string;
+  at: number;
+};
 
 const KIND_ICON: Record<EventKind, string> = {
   deposit: "↓",
@@ -100,7 +114,10 @@ function readLog(): LogEntry[] {
 }
 
 function appendLog(level: LogLevel, text: string, tx?: string) {
-  const next = [{ at: Date.now(), level, text, tx }, ...readLog()].slice(0, 300);
+  const next = [{ at: Date.now(), level, text, tx }, ...readLog()].slice(
+    0,
+    300,
+  );
   try {
     localStorage.setItem(LOG_KEY, JSON.stringify(next));
   } catch {
@@ -110,9 +127,14 @@ function appendLog(level: LogLevel, text: string, tx?: string) {
 }
 
 if (typeof window !== "undefined") {
-  window.addEventListener("error", (e) => appendLog("error", `Error de la app: ${e.message}`));
+  window.addEventListener("error", (e) =>
+    appendLog("error", `Error de la app: ${e.message}`),
+  );
   window.addEventListener("unhandledrejection", (e) =>
-    appendLog("error", `Error sin manejar: ${String((e.reason as Error)?.message ?? e.reason)}`),
+    appendLog(
+      "error",
+      `Error sin manejar: ${String((e.reason as Error)?.message ?? e.reason)}`,
+    ),
   );
 }
 
@@ -125,7 +147,8 @@ function download(name: string, text: string, type = "text/csv") {
   URL.revokeObjectURL(url);
 }
 
-const csvCell = (v: string) => (/[",\n;]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
+const csvCell = (v: string) =>
+  /[",\n;]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v;
 
 export function App() {
   const deployment = useMemo(loadDeployment, []);
@@ -148,17 +171,191 @@ export function App() {
     return () => window.removeEventListener("hashchange", on);
   }, []);
 
+  // How the user entered (wallet id + role, never a key). Per tab.
+  const [access, setAccess] = useState<Access | null>(() => {
+    try {
+      const a = JSON.parse(
+        sessionStorage.getItem(ACCESS_KEY) ?? "null",
+      ) as Access | null;
+      return a && (a.kind === "cip30" || NETWORK === "devnet") ? a : null;
+    } catch {
+      return null;
+    }
+  });
+  const enter = (a: Access | null) => {
+    if (a) sessionStorage.setItem(ACCESS_KEY, JSON.stringify(a));
+    else sessionStorage.removeItem(ACCESS_KEY);
+    setAccess(a);
+  };
+
   if (!deployment || !provider) return <Setup missingProvider={!provider} />;
-  if (!route.startsWith("#/app")) return <Landing provider={provider} deployment={deployment} />;
+  if (!route.startsWith("#/app"))
+    return <Landing provider={provider} deployment={deployment} />;
+  if (!access) return <Enter onEnter={enter} />;
   return (
     <ErrorBoundary>
-      <Dashboard provider={provider} />
+      <Dashboard
+        key={JSON.stringify(access)}
+        provider={provider}
+        access={access}
+        onExit={() => enter(null)}
+      />
     </ErrorBoundary>
   );
 }
 
+type Access =
+  | { kind: "cip30"; wallet: string; role: DemoRole }
+  | { kind: "demo"; role: DemoRole };
+const ACCESS_KEY = `caudal.${NETWORK}.access`;
+
+const ROLE_CARD: Record<
+  DemoRole,
+  { title: string; text: string; icon: string }
+> = {
+  employer: {
+    title: "Empresa",
+    text: "Abrís streams de sueldo, ves tu nómina y cancelás cuando quieras.",
+    icon: "🏢",
+  },
+  worker: {
+    title: "Trabajador",
+    text: "Ves lo que ganaste segundo a segundo y lo cobrás cuando quieras.",
+    icon: "👷",
+  },
+  admin: {
+    title: "Admin",
+    text: "Gobernanza del protocolo: pausa y comisión, con aviso previo.",
+    icon: "🛡️",
+  },
+};
+
+/** Sign-in: a CIP-30 wallet is the main path; demo wallets only on devnet. */
+function Enter({ onEnter }: { onEnter: (a: Access) => void }) {
+  const [role, setRole] = useState<DemoRole>("employer");
+  const wallets = availableCip30();
+  return (
+    <div className="enter-wrap">
+      <main className="enter">
+        <div className="enter-top">
+          <a href="#top" className="link">
+            ← Caudal
+          </a>
+          <span className="chip">{NETWORK}</span>
+        </div>
+        <h1>Entrá con tu wallet</h1>
+        <p className="lead">
+          No hay usuario ni contraseña: tu identidad es tu wallet y los permisos
+          salen de la cadena. Tus claves nunca salen de la wallet: cada
+          operación la aprobás vos.
+        </p>
+
+        <h2 className="enter-step">1. ¿Qué vas a hacer?</h2>
+        <div className="enter-roles">
+          {(Object.keys(ROLE_CARD) as DemoRole[]).map((r) => (
+            <button
+              key={r}
+              className={`enter-role ${role === r ? "on" : ""}`}
+              onClick={() => setRole(r)}
+            >
+              <span className="enter-icon">{ROLE_CARD[r].icon}</span>
+              <b>{ROLE_CARD[r].title}</b>
+              <span className="muted">{ROLE_CARD[r].text}</span>
+            </button>
+          ))}
+        </div>
+
+        <h2 className="enter-step">2. Conectá</h2>
+        <div className="enter-grid">
+          <section className="panel enter-panel">
+            <h3>🔐 Wallet CIP-30 · recomendado</h3>
+            {wallets.length > 0 ? (
+              <div className="enter-wallets">
+                {wallets.map((w) => (
+                  <button
+                    key={w.id}
+                    className="btn-primary"
+                    onClick={() =>
+                      onEnter({ kind: "cip30", wallet: w.id, role })
+                    }
+                  >
+                    <img src={w.icon} alt="" width={18} height={18} /> Entrar
+                    con {w.name}
+                  </button>
+                ))}
+              </div>
+            ) : (
+              <>
+                <p className="muted">
+                  No detecté wallets instaladas. Instalá Lace o Eternl y recargá
+                  la página.
+                </p>
+                <div className="row">
+                  <a
+                    className="btn-ghost btn-a"
+                    href="https://www.lace.io/"
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    Descargar Lace
+                  </a>
+                  <a
+                    className="btn-ghost btn-a"
+                    href="https://eternl.io/"
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    Descargar Eternl
+                  </a>
+                </div>
+              </>
+            )}
+            <p className="small muted">
+              La wallet firma cada transacción en su propia ventana; la app
+              nunca ve tus palabras.
+              {NETWORK === "devnet" &&
+                " Ojo: las wallets de navegador no se conectan a un devnet local."}
+            </p>
+          </section>
+
+          {NETWORK === "devnet" && (
+            <section className="panel enter-panel enter-demo">
+              <h3>
+                🧪 Billeteras demo{" "}
+                <span className="chip chip-warn">solo devnet</span>
+              </h3>
+              <p className="muted">
+                Para probar sin instalar nada: empresa y trabajador demo son
+                iguales en todos los navegadores, así podés pagar en una pestaña
+                y cobrar en otra. Sus claves son públicas: nunca las uses con
+                plata real.
+              </p>
+              <button
+                className="btn-ghost wide"
+                onClick={() => onEnter({ kind: "demo", role })}
+              >
+                Entrar como {ROLE_CARD[role].title.toLowerCase()} demo
+              </button>
+              {role === "admin" && (
+                <p className="small muted">
+                  Para admin vas a pegar el MNEMONIC de{" "}
+                  <code>off-chain/.env.local</code>. Queda solo en memoria: no
+                  se guarda en el navegador.
+                </p>
+              )}
+            </section>
+          )}
+        </div>
+      </main>
+    </div>
+  );
+}
+
 /** A render bug shows a way out instead of a blank page. */
-class ErrorBoundary extends Component<{ children: ReactNode }, { error: Error | null }> {
+class ErrorBoundary extends Component<
+  { children: ReactNode },
+  { error: Error | null }
+> {
   state = { error: null as Error | null };
   static getDerivedStateFromError(error: Error) {
     return { error };
@@ -174,8 +371,8 @@ class ErrorBoundary extends Component<{ children: ReactNode }, { error: Error | 
         <section className="panel">
           <h2>Algo se rompió en la pantalla</h2>
           <p className="muted">
-            Tus fondos no se tocan: están en el contrato y solo se mueven con tu firma. Recargá la página;
-            el detalle quedó en el log.
+            Tus fondos no se tocan: están en el contrato y solo se mueven con tu
+            firma. Recargá la página; el detalle quedó en el log.
           </p>
           <pre>{this.state.error.message}</pre>
           <button className="btn-primary" onClick={() => location.reload()}>
@@ -195,14 +392,14 @@ function Setup({ missingProvider }: { missingProvider: boolean }) {
         <h2>Falta un paso</h2>
         {missingProvider ? (
           <p>
-            Para <b>{NETWORK}</b> definí <code>VITE_BLOCKFROST_PROJECT_ID</code> en{" "}
-            <code>frontend/.env.local</code>.
+            Para <b>{NETWORK}</b> definí <code>VITE_BLOCKFROST_PROJECT_ID</code>{" "}
+            en <code>frontend/.env.local</code>.
           </p>
         ) : (
           <>
             <p>
-              No encontré <code>deployments/{NETWORK}.json</code>. Lanzá el protocolo una vez desde
-              la terminal y recargá:
+              No encontré <code>deployments/{NETWORK}.json</code>. Lanzá el
+              protocolo una vez desde la terminal y recargá:
             </p>
             <pre>just -f off-chain/Justfile settings-init</pre>
           </>
@@ -225,7 +422,9 @@ function Brand() {
 // ------------------------------------------------------------------ helpers
 
 function lovelaceIn(s: Stream): bigint {
-  return BigInt(s.utxo.output.amount.find((a) => a.unit === "lovelace")?.quantity ?? "0");
+  return BigInt(
+    s.utxo.output.amount.find((a) => a.unit === "lovelace")?.quantity ?? "0",
+  );
 }
 
 /** Lovelace per ms, as a float (display only). */
@@ -256,13 +455,25 @@ function minFee(fee: bigint): bigint {
 // ---------------------------------------------------------------- dashboard
 
 type Step = (text: string) => void;
-type Runner = (label: string, fn: (step: Step) => Promise<void>) => Promise<void>;
+type Runner = (
+  label: string,
+  fn: (step: Step) => Promise<void>,
+) => Promise<void>;
 type Noter = (kind: EventKind, text: string, tx?: string) => void;
 
-function Dashboard({ provider }: { provider: Provider }) {
+function Dashboard({
+  provider,
+  access,
+  onExit,
+}: {
+  provider: Provider;
+  access: Access;
+  onExit: () => void;
+}) {
   const deployment = useMemo(() => loadDeployment()!, []);
+  const demo = access.kind === "demo";
   const [session, setSession] = useState<Session | null>(null);
-  const [role, setRole] = useState<DemoRole>("employer");
+  const [role, setRole] = useState<DemoRole>(access.role);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [feed, setFeed] = useState<FeedItem[]>([]);
@@ -274,11 +485,13 @@ function Dashboard({ provider }: { provider: Provider }) {
   const [contacts, setContacts] = useState<Contact[]>(loadContacts);
   const [now, setNow] = useState(Date.now());
   const [filter, setFilter] = useState<"role" | "all">("role");
-  const [viewSel, setViewSel] = useState<DemoRole>("employer");
+  const [viewSel, setViewSel] = useState<DemoRole>(access.role);
   useEffect(() => setFilter("role"), [role, viewSel]);
   const [lastSync, setLastSync] = useState<number | null>(null);
   const [browserAlerts, setBrowserAlerts] = useState(
-    () => typeof Notification !== "undefined" && Notification.permission === "granted",
+    () =>
+      typeof Notification !== "undefined" &&
+      Notification.permission === "granted",
   );
   const [unseen, setUnseen] = useState(0);
   const [center, setCenter] = useState<"streams" | "history">("streams");
@@ -288,7 +501,9 @@ function Dashboard({ provider }: { provider: Provider }) {
     logListeners.add(setLog);
     return () => void logListeners.delete(setLog);
   }, []);
-  const logErrors = log.filter((l) => l.level === "error" && Date.now() - l.at < 3_600_000).length;
+  const logErrors = log.filter(
+    (l) => l.level === "error" && Date.now() - l.at < 3_600_000,
+  ).length;
   const [meta, setMeta] = useState<Record<string, StreamMeta>>(loadStreamMeta);
   const [proofs, setProofs] = useState<Record<string, Proof>>(loadProofs);
   const [verified, setVerified] = useState<Set<string>>(new Set());
@@ -304,13 +519,17 @@ function Dashboard({ provider }: { provider: Provider }) {
       setVerified(ok);
     })();
   }, [proofs]);
-  const isVerified = useCallback((address: string) => verified.has(paymentKeyHash(address)), [verified]);
+  const isVerified = useCallback(
+    (address: string) => verified.has(paymentKeyHash(address)),
+    [verified],
+  );
 
   // Names for addresses: saved contacts first, then the devnet demo wallets.
   const book = useMemo(() => [...contacts, ...demoBook], [contacts, demoBook]);
   const names = useMemo(() => {
     const map: Record<string, string> = {};
-    for (const c of [...demoBook, ...contacts]) map[paymentKeyHash(c.address)] = c.name;
+    for (const c of [...demoBook, ...contacts])
+      map[paymentKeyHash(c.address)] = c.name;
     map[deployment.settings.authKeyHash] ??= "Admin";
     return map;
   }, [demoBook, contacts, deployment]);
@@ -333,14 +552,27 @@ function Dashboard({ provider }: { provider: Provider }) {
       if (seenTx.current.has(tx)) return;
       seenTx.current.add(tx);
     }
-    const item: FeedItem = { id: nextId.current++, kind, text, tx, at: Date.now() };
+    const item: FeedItem = {
+      id: nextId.current++,
+      kind,
+      text,
+      tx,
+      at: Date.now(),
+    };
     appendLog(kind === "mine" ? "ok" : "event", text, tx);
     setFeed((f) => [item, ...f].slice(0, 40));
     setToasts((t) => [...t, item].slice(-4));
-    setTimeout(() => setToasts((t) => t.filter((x) => x.id !== item.id)), 6_000);
+    setTimeout(
+      () => setToasts((t) => t.filter((x) => x.id !== item.id)),
+      6_000,
+    );
     if (document.hidden) {
       setUnseen((n) => n + 1);
-      if (browserAlertsRef.current && typeof Notification !== "undefined" && kind !== "info") {
+      if (
+        browserAlertsRef.current &&
+        typeof Notification !== "undefined" &&
+        kind !== "info"
+      ) {
         new Notification("Caudal", { body: text, tag: `caudal-${item.id}` });
       }
     }
@@ -352,7 +584,10 @@ function Dashboard({ provider }: { provider: Provider }) {
     return () => document.removeEventListener("visibilitychange", onVisible);
   }, []);
   useEffect(() => {
-    document.title = unseen > 0 ? `(${unseen}) Caudal` : "Caudal · pagos que fluyen por segundo";
+    document.title =
+      unseen > 0
+        ? `(${unseen}) Caudal`
+        : "Caudal · pagos que fluyen por segundo";
   }, [unseen]);
 
   const toggleBrowserAlerts = async () => {
@@ -363,7 +598,8 @@ function Dashboard({ provider }: { provider: Provider }) {
     if (browserAlerts) return setBrowserAlerts(false);
     const permission = await Notification.requestPermission();
     setBrowserAlerts(permission === "granted");
-    if (permission !== "granted") setError("No diste permiso de notificaciones al navegador.");
+    if (permission !== "granted")
+      setError("No diste permiso de notificaciones al navegador.");
   };
 
   // ---- wallets
@@ -372,7 +608,8 @@ function Dashboard({ provider }: { provider: Provider }) {
     (async () => {
       const out: Contact[] = [];
       for (const r of ["employer", "worker", "admin"] as DemoRole[]) {
-        const words = r === "admin" ? demoMnemonic("admin") : ensureDemoMnemonic(r);
+        const words =
+          r === "admin" ? demoMnemonic("admin") : ensureDemoMnemonic(r);
         if (!words) continue;
         const w = await demoWallet(provider, words);
         out.push({ name: ROLE_LABEL[r], address: await w.getChangeAddress() });
@@ -384,7 +621,8 @@ function Dashboard({ provider }: { provider: Provider }) {
   const connectDemo = useCallback(
     async (r: DemoRole) => {
       setError(null);
-      const words = r === "admin" ? demoMnemonic("admin") : ensureDemoMnemonic(r);
+      const words =
+        r === "admin" ? demoMnemonic("admin") : ensureDemoMnemonic(r);
       if (!words) {
         setSession(null);
         return;
@@ -397,18 +635,30 @@ function Dashboard({ provider }: { provider: Provider }) {
   );
 
   useEffect(() => {
-    if (NETWORK === "devnet") connectDemo(role).catch((e) => setError(friendlyError(e)));
-  }, [role, connectDemo]);
+    if (demo) connectDemo(role).catch((e) => setError(friendlyError(e)));
+  }, [demo, role, connectDemo]);
 
   const connectCip30 = async (name: string) => {
     try {
       setError(null);
       const network = await resolveNetwork(provider);
-      setSession(await openSession(provider, network, deployment, await cip30Wallet(name)));
+      setSession(
+        await openSession(
+          provider,
+          network,
+          deployment,
+          await cip30Wallet(name),
+        ),
+      );
     } catch (e) {
       setError(friendlyError(e));
     }
   };
+  useEffect(() => {
+    if (access.kind === "cip30") void connectCip30(access.wallet);
+    // Connect once, with the wallet chosen on the sign-in screen.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // ---- chain state + event detection
   const prevStreams = useRef<Map<string, Stream> | null>(null);
@@ -458,7 +708,8 @@ function Dashboard({ provider }: { provider: Provider }) {
               ? "Protocolo en pausa: no se abren streams nuevos (cobrar y cancelar siguen funcionando)"
               : "Protocolo reanudado",
           );
-        if (pc.feeBps !== cfg.feeBps) note("gov", `Comisión cambiada: ${pc.feeBps} → ${cfg.feeBps} bps`);
+        if (pc.feeBps !== cfg.feeBps)
+          note("gov", `Comisión cambiada: ${pc.feeBps} → ${cfg.feeBps} bps`);
         if (!pc.pending && cfg.pending)
           note(
             "gov",
@@ -552,7 +803,10 @@ function Dashboard({ provider }: { provider: Provider }) {
     } catch (e) {
       const msg = `${label}: ${friendlyError(e)}`;
       setError(msg);
-      appendLog("error", `${msg} [${String((e as Error)?.message ?? e).slice(0, 300)}]`);
+      appendLog(
+        "error",
+        `${msg} [${String((e as Error)?.message ?? e).slice(0, 300)}]`,
+      );
     } finally {
       busyRef.current = false;
       setBusy(null);
@@ -565,10 +819,9 @@ function Dashboard({ provider }: { provider: Provider }) {
     run("Fondeando", async (step) => {
       if (!session) return;
       step("pidiendo ADA de prueba al faucet");
-      await (provider as { addressTopup(a: string, n: string): Promise<void> }).addressTopup(
-        session.address,
-        "10000",
-      );
+      await (
+        provider as { addressTopup(a: string, n: string): Promise<void> }
+      ).addressTopup(session.address, "10000");
       note("info", `+10.000 ADA de prueba para ${nameOf(session.address)}`);
     });
 
@@ -628,15 +881,32 @@ function Dashboard({ provider }: { provider: Provider }) {
       if (config) fees += minFee(creationFee(s.datum.total, config.feeBps));
     }
     return {
-      available, availableMine, locked, committed, claimed, flowed, perMs, today, fees, flowing,
-      minePerMs, mineClaimed, mineCommitted, mineFlowed, mineCount, payPerMs, payLocked, payCount,
-      payAvailable, payDeposits,
+      available,
+      availableMine,
+      locked,
+      committed,
+      claimed,
+      flowed,
+      perMs,
+      today,
+      fees,
+      flowing,
+      minePerMs,
+      mineClaimed,
+      mineCommitted,
+      mineFlowed,
+      mineCount,
+      payPerMs,
+      payLocked,
+      payCount,
+      payAvailable,
+      payDeposits,
     };
   }, [streams, now, pkh, config]);
 
   // What the screen is about: on devnet the demo role, with a real wallet
   // the view the user picks. Each view shows its own streams first.
-  const view: DemoRole = NETWORK === "devnet" ? role : viewSel;
+  const view: DemoRole = demo ? role : viewSel;
   const isMineFor = (st: Stream) =>
     view === "worker"
       ? paymentKeyHash(st.datum.recipient) === pkh
@@ -653,14 +923,20 @@ function Dashboard({ provider }: { provider: Provider }) {
     });
   const roleCount = streams.filter(isMineFor).length;
   const acct = useMemo(
-    () => summarize(history, paymentKeyHash, view === "admin" ? undefined : pkh || "-"),
+    () =>
+      summarize(
+        history,
+        paymentKeyHash,
+        view === "admin" ? undefined : pkh || "-",
+      ),
     [history, pkh, view],
   );
 
   const claimable = streams.filter(
     (st) =>
       paymentKeyHash(st.datum.recipient) === pkh &&
-      accrued(st.datum.total, st.datum.start, st.datum.end, Date.now()) > st.datum.withdrawn,
+      accrued(st.datum.total, st.datum.start, st.datum.end, Date.now()) >
+        st.datum.withdrawn,
   );
   const claimAll = () =>
     run("Cobrando todo", async (step) => {
@@ -673,15 +949,29 @@ function Dashboard({ provider }: { provider: Provider }) {
         step(`stream ${i + 1} de ${claimable.length}: esperando confirmación`);
         await waitForTx(session.provider, tx);
         total += amount;
-        note("mine", `Cobraste ${formatAda(amount, 2)} ADA de ${meta[st.id]?.company ?? nameOf(st.datum.sender)}`, tx);
+        note(
+          "mine",
+          `Cobraste ${formatAda(amount, 2)} ADA de ${meta[st.id]?.company ?? nameOf(st.datum.sender)}`,
+          tx,
+        );
       }
-      if (claimable.length > 1) note("info", `Total cobrado: ${formatAda(total, 2)} ADA de ${claimable.length} streams`);
+      if (claimable.length > 1)
+        note(
+          "info",
+          `Total cobrado: ${formatAda(total, 2)} ADA de ${claimable.length} streams`,
+        );
     });
 
   const streamsTitle =
-    view === "worker" ? "Te pagan" : view === "employer" ? "Tu nómina" : "Todos los streams";
+    view === "worker"
+      ? "Te pagan"
+      : view === "employer"
+        ? "Tu nómina"
+        : "Todos los streams";
 
-  const syncedAgo = lastSync ? Math.max(0, Math.round((now - lastSync) / 1000)) : null;
+  const syncedAgo = lastSync
+    ? Math.max(0, Math.round((now - lastSync) / 1000))
+    : null;
 
   return (
     <div className="app">
@@ -698,10 +988,18 @@ function Dashboard({ provider }: { provider: Provider }) {
               {config.paused ? "en pausa" : "activo"}
             </span>
           )}
-          {config && <span className="chip">fee {(config.feeBps / 100).toFixed(2)} % al crear</span>}
+          {config && (
+            <span className="chip">
+              fee {(config.feeBps / 100).toFixed(2)} % al crear
+            </span>
+          )}
           <span className="chip" title="Se consulta la cadena cada 5 segundos">
-            <span className={`dot ${syncedAgo !== null && syncedAgo < 12 ? "dot-live" : "dot-warn"}`} />
-            {syncedAgo === null ? "conectando…" : `en vivo · hace ${syncedAgo} s`}
+            <span
+              className={`dot ${syncedAgo !== null && syncedAgo < 12 ? "dot-live" : "dot-warn"}`}
+            />
+            {syncedAgo === null
+              ? "conectando…"
+              : `en vivo · hace ${syncedAgo} s`}
           </span>
         </div>
         <div className="who">
@@ -716,41 +1014,60 @@ function Dashboard({ provider }: { provider: Provider }) {
           >
             {browserAlerts ? "🔔" : "🔕"}
           </button>
-          {NETWORK === "devnet" ? (
+          {demo ? (
             <div className="seg">
               {(Object.keys(ROLE_LABEL) as DemoRole[]).map((r) => (
-                <button key={r} className={role === r ? "on" : ""} onClick={() => setRole(r)}>
+                <button
+                  key={r}
+                  className={role === r ? "on" : ""}
+                  onClick={() => setRole(r)}
+                >
                   {ROLE_LABEL[r]}
                 </button>
               ))}
             </div>
           ) : (
             <div className="seg">
-              {availableCip30().map((w) => (
-                <button key={w.id} onClick={() => connectCip30(w.id)}>
-                  <img src={w.icon} alt="" width={14} height={14} /> {w.name}
+              {(Object.keys(ROLE_LABEL) as DemoRole[]).map((r) => (
+                <button
+                  key={r}
+                  className={viewSel === r ? "on" : ""}
+                  onClick={() => setViewSel(r)}
+                >
+                  {r === "employer"
+                    ? "Pago"
+                    : r === "worker"
+                      ? "Cobro"
+                      : "Admin"}
                 </button>
               ))}
-              {availableCip30().length === 0 && <span className="muted">Instalá Lace o Eternl</span>}
             </div>
           )}
-          {NETWORK !== "devnet" && (
-            <div className="seg">
-              {(Object.keys(ROLE_LABEL) as DemoRole[]).map((r) => (
-                <button key={r} className={viewSel === r ? "on" : ""} onClick={() => setViewSel(r)}>
-                  {r === "employer" ? "Pago" : r === "worker" ? "Cobro" : "Admin"}
-                </button>
-              ))}
-            </div>
+          {demo && (
+            <span
+              className="chip chip-warn"
+              title="Claves públicas de prueba, solo devnet"
+            >
+              demo
+            </span>
           )}
           {session && (
             <div className="wallet" title={session.address}>
-              <small>{nameOf(session.address)} · {shortAddr(session.address)}</small>
+              <small>
+                {nameOf(session.address)} · {shortAddr(session.address)}
+              </small>
               <b className={balance === 0n ? "warn" : ""}>
                 {balance === null ? "…" : `${formatAda(balance, 2)} ADA`}
               </b>
             </div>
           )}
+          <button
+            className="btn-ghost"
+            onClick={onExit}
+            title="Cambiar de wallet o de rol"
+          >
+            Salir
+          </button>
           {session && NETWORK === "devnet" && (
             <button
               className={balance === 0n ? "btn-primary pulse" : "btn-ghost"}
@@ -788,7 +1105,11 @@ function Dashboard({ provider }: { provider: Provider }) {
               label="Falta que fluya"
               value={`${formatAda(m.mineCommitted - m.mineFlowed, 2)} ADA`}
               sub={`de ${formatAda(m.mineCommitted, 2)} ADA comprometidos`}
-              progress={m.mineCommitted > 0n ? Number((m.mineFlowed * 1000n) / m.mineCommitted) / 10 : 0}
+              progress={
+                m.mineCommitted > 0n
+                  ? Number((m.mineFlowed * 1000n) / m.mineCommitted) / 10
+                  : 0
+              }
             />
             <Kpi
               label="Te llega"
@@ -867,11 +1188,13 @@ function Dashboard({ provider }: { provider: Provider }) {
           {!session && (
             <section className="panel">
               <p className="muted">
-                {NETWORK === "devnet" && role === "admin"
-                  ? "Pegá el MNEMONIC de off-chain/.env.local para actuar como admin."
-                  : "Conectá una billetera para empezar."}
+                {demo && role === "admin"
+                  ? "Pegá el MNEMONIC de off-chain/.env.local para actuar como admin (queda solo en memoria)."
+                  : "Esperando que apruebes la conexión en tu wallet…"}
               </p>
-              {NETWORK === "devnet" && role === "admin" && <AdminImport onDone={() => connectDemo("admin")} />}
+              {demo && role === "admin" && (
+                <AdminImport onDone={() => connectDemo("admin")} />
+              )}
             </section>
           )}
           {session && view === "worker" && (
@@ -892,17 +1215,27 @@ function Dashboard({ provider }: { provider: Provider }) {
                   onClick={claimAll}
                 >
                   {claimable.length > 1
-                      ? `Cobrar todo (${claimable.length} streams)`
-                      : `Cobrar ${formatAda(m.availableMine, 2)} ADA`}
+                    ? `Cobrar todo (${claimable.length} streams)`
+                    : `Cobrar ${formatAda(m.availableMine, 2)} ADA`}
                 </button>
                 <dl className="facts">
-                  <div><dt>Ya cobraste</dt><dd>{formatAda(m.mineClaimed, 2)} ADA</dd></div>
-                  <div><dt>Falta que fluya</dt><dd>{formatAda(m.mineCommitted - m.mineFlowed, 2)} ADA</dd></div>
-                  <div><dt>Total comprometido</dt><dd>{formatAda(m.mineCommitted, 2)} ADA</dd></div>
+                  <div>
+                    <dt>Ya cobraste</dt>
+                    <dd>{formatAda(m.mineClaimed, 2)} ADA</dd>
+                  </div>
+                  <div>
+                    <dt>Falta que fluya</dt>
+                    <dd>{formatAda(m.mineCommitted - m.mineFlowed, 2)} ADA</dd>
+                  </div>
+                  <div>
+                    <dt>Total comprometido</dt>
+                    <dd>{formatAda(m.mineCommitted, 2)} ADA</dd>
+                  </div>
                 </dl>
                 {balance === 0n && (
                   <p className="small muted">
-                    No necesitás ADA para empezar a ganar, pero sí unos pocos para pagar la red al cobrar
+                    No necesitás ADA para empezar a ganar, pero sí unos pocos
+                    para pagar la red al cobrar
                     {NETWORK === "devnet" ? ": tocá «+ Fondear»." : "."}
                   </p>
                 )}
@@ -946,10 +1279,16 @@ function Dashboard({ provider }: { provider: Provider }) {
 
         <section className="streams panel">
           <div className="tabs">
-            <button className={center === "streams" ? "on" : ""} onClick={() => setCenter("streams")}>
+            <button
+              className={center === "streams" ? "on" : ""}
+              onClick={() => setCenter("streams")}
+            >
               Streams
             </button>
-            <button className={center === "history" ? "on" : ""} onClick={() => setCenter("history")}>
+            <button
+              className={center === "history" ? "on" : ""}
+              onClick={() => setCenter("history")}
+            >
               Historial ({history.length})
             </button>
           </div>
@@ -963,107 +1302,136 @@ function Dashboard({ provider }: { provider: Provider }) {
               mineDefault={view !== "admin"}
             />
           ) : (
-          <>
-          <div className="panel-head">
-            <h3>{filter === "role" ? streamsTitle : "Todos los streams"}</h3>
-            <div className="seg small">
-              {view !== "admin" && (
-                <button className={filter === "role" ? "on" : ""} onClick={() => setFilter("role")}>
-                  {view === "worker" ? "Me pagan" : "Pago yo"} ({roleCount})
-                </button>
-              )}
-              <button
-                className={filter === "all" || view === "admin" ? "on" : ""}
-                onClick={() => setFilter("all")}
-              >
-                Todos ({streams.length})
-              </button>
-            </div>
-          </div>
-          <div className="scroll grid-streams">
-            {visible.length === 0 && (
-              <div className="empty">
-                {view === "worker" && filter === "role" ? (
-                  <>
-                    <p>Todavía nadie te paga con esta billetera.</p>
-                    <ol className="muted small">
-                      <li>Pasá a «Empleador» y abrí un stream para «Trabajador» (está en la agenda).</li>
-                      <li>Volvé a «Trabajador»: vas a ver el saldo subir cada segundo y el botón Cobrar.</li>
-                    </ol>
-                  </>
-                ) : (
-                  <>
-                    <p>No hay streams todavía.</p>
-                    <ol className="muted small">
-                      {balance === 0n && <li>Tocá «+ Fondear» para tener ADA de prueba.</li>}
-                      <li>Elegí un trabajador de la agenda y un monto.</li>
-                      <li>Tocá «Abrir stream» y mirá cómo fluye segundo a segundo.</li>
-                    </ol>
-                  </>
-                )}
+            <>
+              <div className="panel-head">
+                <h3>
+                  {filter === "role" ? streamsTitle : "Todos los streams"}
+                </h3>
+                <div className="seg small">
+                  {view !== "admin" && (
+                    <button
+                      className={filter === "role" ? "on" : ""}
+                      onClick={() => setFilter("role")}
+                    >
+                      {view === "worker" ? "Me pagan" : "Pago yo"} ({roleCount})
+                    </button>
+                  )}
+                  <button
+                    className={filter === "all" || view === "admin" ? "on" : ""}
+                    onClick={() => setFilter("all")}
+                  >
+                    Todos ({streams.length})
+                  </button>
+                </div>
               </div>
-            )}
-            {session &&
-              visible.map((s) => (
-                <StreamCard
-                  key={s.id}
-                  stream={s}
-                  now={now}
-                  session={session}
-                  paused={config?.paused ?? false}
-                  disabled={!!busy}
-                  nameOf={nameOf}
-                  meta={meta[s.id]}
-                  verified={isVerified(s.datum.recipient)}
-                  role={NETWORK === "devnet" ? role : null}
-                  run={run}
-                  note={note}
-                />
-              ))}
-          </div>
-          </>
+              <div className="scroll grid-streams">
+                {visible.length === 0 && (
+                  <div className="empty">
+                    {view === "worker" && filter === "role" ? (
+                      <>
+                        <p>Todavía nadie te paga con esta billetera.</p>
+                        <ol className="muted small">
+                          <li>
+                            Pasá a «Empleador» y abrí un stream para
+                            «Trabajador» (está en la agenda).
+                          </li>
+                          <li>
+                            Volvé a «Trabajador»: vas a ver el saldo subir cada
+                            segundo y el botón Cobrar.
+                          </li>
+                        </ol>
+                      </>
+                    ) : (
+                      <>
+                        <p>No hay streams todavía.</p>
+                        <ol className="muted small">
+                          {balance === 0n && (
+                            <li>Tocá «+ Fondear» para tener ADA de prueba.</li>
+                          )}
+                          <li>Elegí un trabajador de la agenda y un monto.</li>
+                          <li>
+                            Tocá «Abrir stream» y mirá cómo fluye segundo a
+                            segundo.
+                          </li>
+                        </ol>
+                      </>
+                    )}
+                  </div>
+                )}
+                {session &&
+                  visible.map((s) => (
+                    <StreamCard
+                      key={s.id}
+                      stream={s}
+                      now={now}
+                      session={session}
+                      paused={config?.paused ?? false}
+                      disabled={!!busy}
+                      nameOf={nameOf}
+                      meta={meta[s.id]}
+                      verified={isVerified(s.datum.recipient)}
+                      role={demo ? role : null}
+                      run={run}
+                      note={note}
+                    />
+                  ))}
+              </div>
+            </>
           )}
         </section>
 
         <aside className="activity panel">
           <div className="tabs">
-            <button className={right === "feed" ? "on" : ""} onClick={() => setRight("feed")}>
+            <button
+              className={right === "feed" ? "on" : ""}
+              onClick={() => setRight("feed")}
+            >
               Actividad
             </button>
-            <button className={right === "log" ? "on" : ""} onClick={() => setRight("log")}>
+            <button
+              className={right === "log" ? "on" : ""}
+              onClick={() => setRight("log")}
+            >
               Log{logErrors > 0 ? ` (${logErrors} errores)` : ""}
             </button>
           </div>
           {right === "log" ? (
             <LogPanel entries={log} />
           ) : (
-          <>
-          <div className="scroll">
-            {feed.length === 0 && (
-              <p className="muted small">
-                Acá aparecen, apenas los ve la cadena, los depósitos, los cobros, las cancelaciones y los
-                cambios del protocolo, de cualquier billetera.
+            <>
+              <div className="scroll">
+                {feed.length === 0 && (
+                  <p className="muted small">
+                    Acá aparecen, apenas los ve la cadena, los depósitos, los
+                    cobros, las cancelaciones y los cambios del protocolo, de
+                    cualquier billetera.
+                  </p>
+                )}
+                <ul className="log">
+                  {feed.map((l) => (
+                    <li key={l.id} className={`ev ev-${l.kind}`}>
+                      <span className="ev-icon">{KIND_ICON[l.kind]}</span>
+                      <div>
+                        <span>{l.text}</span>
+                        <small className="muted">
+                          {new Date(l.at).toLocaleTimeString()}
+                          {l.tx && (
+                            <>
+                              {" "}
+                              · <code>{l.tx.slice(0, 10)}…</code>
+                            </>
+                          )}
+                        </small>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+              <p className="foot muted small">
+                Cancelar funciona aunque el protocolo esté en pausa: los fondos
+                nunca quedan atrapados.
               </p>
-            )}
-            <ul className="log">
-              {feed.map((l) => (
-                <li key={l.id} className={`ev ev-${l.kind}`}>
-                  <span className="ev-icon">{KIND_ICON[l.kind]}</span>
-                  <div>
-                    <span>{l.text}</span>
-                    <small className="muted">
-                      {new Date(l.at).toLocaleTimeString()}
-                      {l.tx && <> · <code>{l.tx.slice(0, 10)}…</code></>}
-                    </small>
-                  </div>
-                </li>
-              ))}
-            </ul>
-          </div>
-          <p className="foot muted small">
-            Cancelar funciona aunque el protocolo esté en pausa: los fondos nunca quedan atrapados.
-          </p>
-          </>
+            </>
           )}
         </aside>
       </main>
@@ -1089,7 +1457,13 @@ function Dashboard({ provider }: { provider: Provider }) {
   );
 }
 
-function Kpi(props: { label: string; value: string; sub: string; accent?: boolean; progress?: number }) {
+function Kpi(props: {
+  label: string;
+  value: string;
+  sub: string;
+  accent?: boolean;
+  progress?: number;
+}) {
   return (
     <div className="kpi">
       <small>{props.label}</small>
@@ -1097,7 +1471,10 @@ function Kpi(props: { label: string; value: string; sub: string; accent?: boolea
       <small className="muted">{props.sub}</small>
       {props.progress !== undefined && (
         <div className="bar thin">
-          <div className="bar-fill" style={{ width: `${Math.min(100, props.progress)}%` }} />
+          <div
+            className="bar-fill"
+            style={{ width: `${Math.min(100, props.progress)}%` }}
+          />
         </div>
       )}
     </div>
@@ -1174,26 +1551,32 @@ function CreateStream({
   const isSelf = resolved !== null && paymentKeyHash(resolved) === session.pkh;
   const known = resolved ? book.find((c) => c.address === resolved) : undefined;
 
-  const total = BigInt(Math.max(0, Math.round(Number(ada.replace(",", ".")) * 1e6) || 0));
+  const total = BigInt(
+    Math.max(0, Math.round(Number(ada.replace(",", ".")) * 1e6) || 0),
+  );
   const durationMs = Math.max(0, Number(length) || 0) * UNITS[unit];
   const fee = minFee(creationFee(total, config.feeBps));
   const deposit = BigInt(session.deployment.minDeposit);
   const needed = total + fee + deposit + 2n * ADA; // + network fee and change headroom
   const short = balance !== null && balance < needed;
-  const perHour = durationMs > 0 ? (Number(total) / 1e6 / durationMs) * 3_600_000 : 0;
+  const perHour =
+    durationMs > 0 ? (Number(total) / 1e6 / durationMs) * 3_600_000 : 0;
   const perMonth = perHour * 24 * 30;
   const startMs = scheduled && startAt ? new Date(startAt).getTime() : null;
-  const badStart = scheduled && (startMs === null || Number.isNaN(startMs) || startMs < Date.now() - 60_000);
+  const badStart =
+    scheduled &&
+    (startMs === null ||
+      Number.isNaN(startMs) ||
+      startMs < Date.now() - 60_000);
   const verifiedRecipient = resolved ? isVerified(resolved) : false;
 
-  const problem =
-    !q
-      ? null
-      : !resolved
-        ? `«${q}» no es una dirección válida ni un contacto de tu agenda.`
-        : isSelf
-          ? "Ese destinatario sos vos mismo."
-          : null;
+  const problem = !q
+    ? null
+    : !resolved
+      ? `«${q}» no es una dirección válida ni un contacto de tu agenda.`
+      : isSelf
+        ? "Ese destinatario sos vos mismo."
+        : null;
 
   const submit = () =>
     run("Abriendo stream", async (step) => {
@@ -1240,21 +1623,35 @@ function CreateStream({
   return (
     <section className="panel">
       <h3>Abrir un stream</h3>
-      <p className="muted small">El monto se bloquea en el contrato y se libera mientras corre el tiempo.</p>
+      <p className="muted small">
+        El monto se bloquea en el contrato y se libera mientras corre el tiempo.
+      </p>
 
       <div className="row">
         <label>
           Nombre del trabajador
-          <input value={workerName} onChange={(e) => setWorkerName(e.target.value)} placeholder="Marcos Pérez" />
+          <input
+            value={workerName}
+            onChange={(e) => setWorkerName(e.target.value)}
+            placeholder="Marcos Pérez"
+          />
         </label>
         <label>
           Puesto o concepto
-          <input value={concept} onChange={(e) => setConcept(e.target.value)} placeholder="Dev frontend · diciembre" />
+          <input
+            value={concept}
+            onChange={(e) => setConcept(e.target.value)}
+            placeholder="Dev frontend · diciembre"
+          />
         </label>
       </div>
       <label>
         Empresa (opcional)
-        <input value={company} onChange={(e) => setCompany(e.target.value)} placeholder="Estudio Pampa" />
+        <input
+          value={company}
+          onChange={(e) => setCompany(e.target.value)}
+          placeholder="Estudio Pampa"
+        />
       </label>
       <label>
         Billetera del trabajador
@@ -1277,11 +1674,17 @@ function CreateStream({
         <p className="hint-err small">{problem}</p>
       ) : resolved ? (
         <p className="hint-ok small">
-          → {contact?.name ?? known?.name ?? "dirección válida"} · {shortAddr(resolved)} ·{" "}
+          → {contact?.name ?? known?.name ?? "dirección válida"} ·{" "}
+          {shortAddr(resolved)} ·{" "}
           {verifiedRecipient ? (
-            <span className="verified">✓ firmó que controla esta billetera</span>
+            <span className="verified">
+              ✓ firmó que controla esta billetera
+            </span>
           ) : (
-            <span className="muted" title="Pedile que entre a Caudal con su billetera y toque «Certificar mi billetera»">
+            <span
+              className="muted"
+              title="Pedile que entre a Caudal con su billetera y toque «Certificar mi billetera»"
+            >
               sin certificar
             </span>
           )}
@@ -1316,26 +1719,43 @@ function CreateStream({
               value={newName}
               onChange={(e) => setNewName(e.target.value)}
             />
-            <button className="btn-ghost" disabled={!resolved || !newName.trim()} onClick={addContact}>
+            <button
+              className="btn-ghost"
+              disabled={!resolved || !newName.trim()}
+              onClick={addContact}
+            >
               Guardar
             </button>
           </div>
         )}
       </div>
       {adding && (
-        <p className="muted small">Pegá la dirección en «Trabajador», escribí un nombre y guardala.</p>
+        <p className="muted small">
+          Pegá la dirección en «Trabajador», escribí un nombre y guardala.
+        </p>
       )}
 
       <div className="row">
         <label>
           Monto total (ADA)
-          <input value={ada} onChange={(e) => setAda(e.target.value)} inputMode="decimal" />
+          <input
+            value={ada}
+            onChange={(e) => setAda(e.target.value)}
+            inputMode="decimal"
+          />
         </label>
         <label>
           Duración
           <div className="row nowrap">
-            <input value={length} onChange={(e) => setLength(e.target.value)} inputMode="numeric" />
-            <select value={unit} onChange={(e) => setUnit(e.target.value as Unit)}>
+            <input
+              value={length}
+              onChange={(e) => setLength(e.target.value)}
+              inputMode="numeric"
+            />
+            <select
+              value={unit}
+              onChange={(e) => setUnit(e.target.value as Unit)}
+            >
               <option value="min">min</option>
               <option value="h">horas</option>
               <option value="d">días</option>
@@ -1346,7 +1766,11 @@ function CreateStream({
 
       <div className="row nowrap">
         <label className="check">
-          <input type="checkbox" checked={scheduled} onChange={(e) => setScheduled(e.target.checked)} />
+          <input
+            type="checkbox"
+            checked={scheduled}
+            onChange={(e) => setScheduled(e.target.checked)}
+          />
           Programar inicio
         </label>
         {scheduled && (
@@ -1360,7 +1784,12 @@ function CreateStream({
       </div>
 
       <dl className="facts">
-        <div><dt>Fluye a</dt><dd>{perHour.toFixed(4)} ADA/h · ≈ {perMonth.toFixed(0)} ADA/mes</dd></div>
+        <div>
+          <dt>Fluye a</dt>
+          <dd>
+            {perHour.toFixed(4)} ADA/h · ≈ {perMonth.toFixed(0)} ADA/mes
+          </dd>
+        </div>
         <div>
           <dt>{scheduled ? "Empieza / termina" : "Termina"}</dt>
           <dd>
@@ -1369,14 +1798,24 @@ function CreateStream({
               : "—"}
           </dd>
         </div>
-        <div><dt>Comisión ({config.feeBps / 100} %, mín. 1)</dt><dd>{formatAda(fee, 2)} ADA</dd></div>
-        <div><dt>Depósito reembolsable</dt><dd>{formatAda(deposit, 0)} ADA</dd></div>
-        <div className="total"><dt>Sale de tu billetera</dt><dd>≈ {formatAda(total + fee + deposit, 2)} ADA</dd></div>
+        <div>
+          <dt>Comisión ({config.feeBps / 100} %, mín. 1)</dt>
+          <dd>{formatAda(fee, 2)} ADA</dd>
+        </div>
+        <div>
+          <dt>Depósito reembolsable</dt>
+          <dd>{formatAda(deposit, 0)} ADA</dd>
+        </div>
+        <div className="total">
+          <dt>Sale de tu billetera</dt>
+          <dd>≈ {formatAda(total + fee + deposit, 2)} ADA</dd>
+        </div>
       </dl>
 
       {short && (
         <div className="hint-warn small">
-          No te alcanza: tenés {formatAda(balance ?? 0n, 2)} ADA y necesitás ≈ {formatAda(needed, 2)}.
+          No te alcanza: tenés {formatAda(balance ?? 0n, 2)} ADA y necesitás ≈{" "}
+          {formatAda(needed, 2)}.
           {onFaucet && (
             <button className="btn-link" onClick={onFaucet}>
               Fondear ahora
@@ -1388,11 +1827,20 @@ function CreateStream({
       <button
         className="btn-primary wide"
         disabled={
-          disabled || config.paused || !resolved || isSelf || total <= 0n || durationMs <= 0 || short || badStart
+          disabled ||
+          config.paused ||
+          !resolved ||
+          isSelf ||
+          total <= 0n ||
+          durationMs <= 0 ||
+          short ||
+          badStart
         }
         onClick={submit}
       >
-        {config.paused ? "Protocolo en pausa" : `Abrir stream de ${formatAda(total, 2)} ADA`}
+        {config.paused
+          ? "Protocolo en pausa"
+          : `Abrir stream de ${formatAda(total, 2)} ADA`}
       </button>
     </section>
   );
@@ -1435,7 +1883,8 @@ function StreamCard({
   const perHour = (Number(d.total) / 1e6 / (d.end - d.start)) * 3_600_000;
   const [confirming, setConfirming] = useState(false);
   // Cancel pays what accrues by the tx's upper bound (never less than now).
-  const cancelOwed = accrued(d.total, d.start, d.end, now + TX_TTL_MS) - d.withdrawn;
+  const cancelOwed =
+    accrued(d.total, d.start, d.end, now + TX_TTL_MS) - d.withdrawn;
 
   const claim = () =>
     run("Cobrando", async (step) => {
@@ -1477,22 +1926,33 @@ function StreamCard({
           <b>
             {isRecipient
               ? `Te paga ${meta?.company ?? nameOf(d.sender)}`
-              : meta?.worker ?? nameOf(d.recipient)}
+              : (meta?.worker ?? nameOf(d.recipient))}
             {verified && (
-              <span className="verified" title="El trabajador firmó con su billetera que la controla">
-                {" "}✓
+              <span
+                className="verified"
+                title="El trabajador firmó con su billetera que la controla"
+              >
+                {" "}
+                ✓
               </span>
             )}
           </b>
           <small className="muted">
-            {[meta?.concept, !isRecipient && meta?.company].filter(Boolean).join(" · ") ||
-              (isRecipient ? "vos sos el trabajador" : `de ${nameOf(d.sender)}`)}
+            {[meta?.concept, !isRecipient && meta?.company]
+              .filter(Boolean)
+              .join(" · ") ||
+              (isRecipient
+                ? "vos sos el trabajador"
+                : `de ${nameOf(d.sender)}`)}
           </small>
           <small className="muted">
-            {perHour.toFixed(2)} ADA/h · {shortAddr(d.recipient)} · #{stream.id.slice(0, 6)}
+            {perHour.toFixed(2)} ADA/h · {shortAddr(d.recipient)} · #
+            {stream.id.slice(0, 6)}
           </small>
         </div>
-        <span className={`pill pill-${status.replace(" ", "-")}`}>{status}</span>
+        <span className={`pill pill-${status.replace(" ", "-")}`}>
+          {status}
+        </span>
       </div>
       <small className="muted">Disponible</small>
       <div className="amount">
@@ -1500,10 +1960,15 @@ function StreamCard({
       </div>
       <div className="bar">
         <div className="bar-fill" style={{ width: `${Math.min(100, pct)}%` }} />
-        <div className="bar-claimed" style={{ width: `${Math.min(100, claimedPct)}%` }} />
+        <div
+          className="bar-claimed"
+          style={{ width: `${Math.min(100, claimedPct)}%` }}
+        />
       </div>
       <div className="row space small muted">
-        <span>{formatAda(flowed, 2)} de {formatAda(d.total, 2)} ADA</span>
+        <span>
+          {formatAda(flowed, 2)} de {formatAda(d.total, 2)} ADA
+        </span>
         <span>cobrado {formatAda(d.withdrawn, 2)}</span>
       </div>
       <div className="stream-foot">
@@ -1516,14 +1981,22 @@ function StreamCard({
               <>
                 <small className="muted confirm">
                   Al trabajador ≈ {formatAda(cancelOwed, 2)} · vuelve a vos ≈{" "}
-                  {formatAda(d.total - d.withdrawn - cancelOwed + d.deposit, 2)} ADA (incluye{" "}
-                  {formatAda(d.deposit, 0)} de depósito). Se paga lo ganado hasta que confirme la red (máx.{" "}
-                  {TX_TTL_MS / 60_000} min). ¿Seguro?
+                  {formatAda(d.total - d.withdrawn - cancelOwed + d.deposit, 2)}{" "}
+                  ADA (incluye {formatAda(d.deposit, 0)} de depósito). Se paga
+                  lo ganado hasta que confirme la red (máx. {TX_TTL_MS / 60_000}{" "}
+                  min). ¿Seguro?
                 </small>
-                <button className="btn-danger" disabled={disabled} onClick={cancel}>
+                <button
+                  className="btn-danger"
+                  disabled={disabled}
+                  onClick={cancel}
+                >
                   Sí, cancelar
                 </button>
-                <button className="btn-ghost" onClick={() => setConfirming(false)}>
+                <button
+                  className="btn-ghost"
+                  onClick={() => setConfirming(false)}
+                >
                   No
                 </button>
               </>
@@ -1542,7 +2015,11 @@ function StreamCard({
               className="btn-primary"
               disabled={disabled || available <= 0n}
               onClick={claim}
-              title={paused ? "El protocolo está en pausa, pero lo ganado siempre se puede cobrar" : ""}
+              title={
+                paused
+                  ? "El protocolo está en pausa, pero lo ganado siempre se puede cobrar"
+                  : ""
+              }
             >
               Cobrar {formatAda(available, 2)} ADA
             </button>
@@ -1557,11 +2034,17 @@ function StreamCard({
                 : "Cobra solo la billetera del trabajador"}
             </small>
           )}
-          {isSender && !isRecipient && role === "employer" && available > 0n && (
-            <small className="muted hint-inline" title="Pasá a «Trabajador» arriba para cobrar con su billetera">
-              cobra el trabajador
-            </small>
-          )}
+          {isSender &&
+            !isRecipient &&
+            role === "employer" &&
+            available > 0n && (
+              <small
+                className="muted hint-inline"
+                title="Pasá a «Trabajador» arriba para cobrar con su billetera"
+              >
+                cobra el trabajador
+              </small>
+            )}
         </div>
       </div>
     </article>
@@ -1588,19 +2071,25 @@ function Identity({
       step("firmá el mensaje en tu billetera");
       await signProof(session.wallet, session.address);
       onProof();
-      note("mine", "Certificaste tu billetera: firmaste que la controlás (CIP-30 signData)");
+      note(
+        "mine",
+        "Certificaste tu billetera: firmaste que la controlás (CIP-30 signData)",
+      );
     });
 
   return (
     <section className="panel">
       <div className="panel-head">
         <h3>Identidad</h3>
-        <span className={`pill ${verified ? "pill-activo" : ""}`}>{verified ? "✓ certificada" : "sin certificar"}</span>
+        <span className={`pill ${verified ? "pill-activo" : ""}`}>
+          {verified ? "✓ certificada" : "sin certificar"}
+        </span>
       </div>
       <p className="small muted">
-        En Caudal la identidad es la billetera: solo quien firma con la clave del trabajador puede cobrar, y
-        el contrato lo exige. Para que el empleador sepa que la dirección es tuya, firmá un mensaje (sin
-        costo y sin publicar nada).
+        En Caudal la identidad es la billetera: solo quien firma con la clave
+        del trabajador puede cobrar, y el contrato lo exige. Para que el
+        empleador sepa que la dirección es tuya, firmá un mensaje (sin costo y
+        sin publicar nada).
       </p>
       <button className="btn-ghost wide" disabled={disabled} onClick={certify}>
         {verified ? "Volver a firmar" : "Certificar mi billetera"}
@@ -1654,7 +2143,11 @@ function Governance({
       const apply = await session.settings.apply();
       const tx = await signAndSubmit(apply);
       await waitForTx(session.provider, tx);
-      note("mine", `Aplicaste: pausa=${target.paused}, fee=${target.feeBps} bps`, tx);
+      note(
+        "mine",
+        `Aplicaste: pausa=${target.paused}, fee=${target.feeBps} bps`,
+        tx,
+      );
     });
 
   return (
@@ -1662,20 +2155,31 @@ function Governance({
       <div className="panel-head">
         <h3>Gobernanza</h3>
         {config && (
-          <span className={`pill ${config.paused ? "pill-en-pausa" : "pill-activo"}`}>
+          <span
+            className={`pill ${config.paused ? "pill-en-pausa" : "pill-activo"}`}
+          >
             {config.paused ? "en pausa" : "activo"}
           </span>
         )}
       </div>
       {config?.pending && (
         <div className="hint-warn small">
-          Cambio anunciado: pausa={config.pending.paused ? "sí" : "no"}, fee={config.pending.feeBps} bps.
-          Aplicable desde {new Date(config.pending.applyAfter).toLocaleString()}.
+          Cambio anunciado: pausa={config.pending.paused ? "sí" : "no"}, fee=
+          {config.pending.feeBps} bps. Aplicable desde{" "}
+          {new Date(config.pending.applyAfter).toLocaleString()}.
           {isAdmin && Date.now() >= config.pending.applyAfter && (
             <button
               className="btn-link"
               disabled={disabled}
-              onClick={() => change({ paused: config.pending!.paused, feeBps: config.pending!.feeBps }, "Aplicando cambio")}
+              onClick={() =>
+                change(
+                  {
+                    paused: config.pending!.paused,
+                    feeBps: config.pending!.feeBps,
+                  },
+                  "Aplicando cambio",
+                )
+              }
             >
               Aplicar ahora
             </button>
@@ -1689,7 +2193,9 @@ function Governance({
               <button
                 className="btn-primary"
                 disabled={disabled}
-                onClick={() => change({ paused: false, feeBps: config.feeBps }, "Reanudando")}
+                onClick={() =>
+                  change({ paused: false, feeBps: config.feeBps }, "Reanudando")
+                }
               >
                 ▶ Reanudar
               </button>
@@ -1697,7 +2203,9 @@ function Governance({
               <button
                 className="btn-danger"
                 disabled={disabled}
-                onClick={() => change({ paused: true, feeBps: config.feeBps }, "Pausando")}
+                onClick={() =>
+                  change({ paused: true, feeBps: config.feeBps }, "Pausando")
+                }
               >
                 ❚❚ Pausar
               </button>
@@ -1711,23 +2219,34 @@ function Governance({
             />
             <button
               className="btn-ghost"
-              disabled={disabled || !/^\d+$/.test(fee) || Number(fee) > (session?.deployment.maxFeeBps ?? 0)}
-              onClick={() => change({ paused: config.paused, feeBps: Number(fee) }, "Cambiando fee")}
+              disabled={
+                disabled ||
+                !/^\d+$/.test(fee) ||
+                Number(fee) > (session?.deployment.maxFeeBps ?? 0)
+              }
+              onClick={() =>
+                change(
+                  { paused: config.paused, feeBps: Number(fee) },
+                  "Cambiando fee",
+                )
+              }
               title={`Máximo ${session?.deployment.maxFeeBps} bps (tope del contrato)`}
             >
               Fijar
             </button>
           </div>
           <p className="small muted">
-            Todo cambio se anuncia primero y se aplica después del time-lock de Settings (contracts-library).
-            La pausa solo frena streams nuevos: cobrar y cancelar siguen funcionando.
+            Todo cambio se anuncia primero y se aplica después del time-lock de
+            Settings (contracts-library). La pausa solo frena streams nuevos:
+            cobrar y cancelar siguen funcionando.
           </p>
         </>
       ) : (
         <p className="small muted">
-          Pausa y comisión las controla la clave admin, siempre con aviso previo (time-lock). La pausa
-          solo frena streams nuevos: lo ganado siempre se puede cobrar. La comisión nunca puede superar el
-          tope fijado en el contrato.
+          Pausa y comisión las controla la clave admin, siempre con aviso previo
+          (time-lock). La pausa solo frena streams nuevos: lo ganado siempre se
+          puede cobrar. La comisión nunca puede superar el tope fijado en el
+          contrato.
         </p>
       )}
     </section>
@@ -1781,11 +2300,21 @@ function HistoryPanel({
   const rows = events
     .filter((e) => kind === "all" || e.kind === kind)
     .filter(
-      (e) => !mine || paymentKeyHash(e.sender) === pkh || paymentKeyHash(e.recipient) === pkh,
+      (e) =>
+        !mine ||
+        paymentKeyHash(e.sender) === pkh ||
+        paymentKeyHash(e.recipient) === pkh,
     )
     .filter((e) => {
       if (!q.trim()) return true;
-      const hay = [nameOf(e.sender), nameOf(e.recipient), meta[e.id]?.worker, meta[e.id]?.concept, e.tx, e.id]
+      const hay = [
+        nameOf(e.sender),
+        nameOf(e.recipient),
+        meta[e.id]?.worker,
+        meta[e.id]?.concept,
+        e.tx,
+        e.id,
+      ]
         .join(" ")
         .toLowerCase();
       return hay.includes(q.trim().toLowerCase());
@@ -1794,7 +2323,18 @@ function HistoryPanel({
     .reverse();
 
   const exportCsv = () => {
-    const head = ["fecha", "tipo", "stream", "de", "para", "monto_ada", "comision_ada", "deposito_ada", "devuelto_ada", "tx"];
+    const head = [
+      "fecha",
+      "tipo",
+      "stream",
+      "de",
+      "para",
+      "monto_ada",
+      "comision_ada",
+      "deposito_ada",
+      "devuelto_ada",
+      "tx",
+    ];
     const lines = rows.map((e) =>
       [
         new Date(e.time).toISOString(),
@@ -1811,13 +2351,19 @@ function HistoryPanel({
         .map((v) => csvCell(String(v)))
         .join(","),
     );
-    download(`caudal-historial-${new Date().toISOString().slice(0, 10)}.csv`, [head.join(","), ...lines].join("\n"));
+    download(
+      `caudal-historial-${new Date().toISOString().slice(0, 10)}.csv`,
+      [head.join(","), ...lines].join("\n"),
+    );
   };
 
   return (
     <>
       <div className="panel-head filters">
-        <select value={kind} onChange={(e) => setKind(e.target.value as HistoryKind | "all")}>
+        <select
+          value={kind}
+          onChange={(e) => setKind(e.target.value as HistoryKind | "all")}
+        >
           <option value="all">Todo</option>
           <option value="create">Depósitos</option>
           <option value="claim">Cobros</option>
@@ -1825,19 +2371,35 @@ function HistoryPanel({
           <option value="cancel">Cancelados</option>
         </select>
         <label className="check">
-          <input type="checkbox" checked={mine} onChange={(e) => setMine(e.target.checked)} /> solo míos
+          <input
+            type="checkbox"
+            checked={mine}
+            onChange={(e) => setMine(e.target.checked)}
+          />{" "}
+          solo míos
         </label>
-        <input placeholder="buscar nombre, stream o tx" value={q} onChange={(e) => setQ(e.target.value)} />
-        <button className="btn-ghost" disabled={rows.length === 0} onClick={exportCsv}>
+        <input
+          placeholder="buscar nombre, stream o tx"
+          value={q}
+          onChange={(e) => setQ(e.target.value)}
+        />
+        <button
+          className="btn-ghost"
+          disabled={rows.length === 0}
+          onClick={exportCsv}
+        >
           CSV
         </button>
       </div>
-      {error && <p className="hint-err small">No pude leer el historial: {error}</p>}
+      {error && (
+        <p className="hint-err small">No pude leer el historial: {error}</p>
+      )}
       <div className="scroll">
         {rows.length === 0 ? (
           <p className="muted small">
-            Sin movimientos{mine ? " tuyos" : ""} todavía. El historial se arma leyendo la cadena: incluye todo
-            lo que pasó en el contrato, aunque no tuvieras la página abierta.
+            Sin movimientos{mine ? " tuyos" : ""} todavía. El historial se arma
+            leyendo la cadena: incluye todo lo que pasó en el contrato, aunque
+            no tuvieras la página abierta.
           </p>
         ) : (
           <table className="history">
@@ -1856,10 +2418,13 @@ function HistoryPanel({
                 <tr key={`${e.tx}-${e.id}`}>
                   <td className="muted">{new Date(e.time).toLocaleString()}</td>
                   <td>
-                    <span className={`pill pill-${e.kind}`}>{KIND_LABEL[e.kind]}</span>
+                    <span className={`pill pill-${e.kind}`}>
+                      {KIND_LABEL[e.kind]}
+                    </span>
                   </td>
                   <td>
-                    {nameOf(e.sender)} → {meta[e.id]?.worker ?? nameOf(e.recipient)}
+                    {nameOf(e.sender)} →{" "}
+                    {meta[e.id]?.worker ?? nameOf(e.recipient)}
                     <small className="muted"> #{e.id.slice(0, 6)}</small>
                   </td>
                   <td className="num">{formatAda(mainAmount(e), 2)} ADA</td>
@@ -1879,17 +2444,34 @@ function HistoryPanel({
 
 // ---------------------------------------------------------------------- log
 
-const LEVEL_LABEL: Record<LogLevel, string> = { event: "cadena", action: "acción", ok: "hecho", error: "error" };
+const LEVEL_LABEL: Record<LogLevel, string> = {
+  event: "cadena",
+  action: "acción",
+  ok: "hecho",
+  error: "error",
+};
 
 function LogPanel({ entries }: { entries: LogEntry[] }) {
   const [onlyErrors, setOnlyErrors] = useState(false);
-  const rows = onlyErrors ? entries.filter((e) => e.level === "error") : entries;
+  const rows = onlyErrors
+    ? entries.filter((e) => e.level === "error")
+    : entries;
   const exportLog = () =>
     download(
       `caudal-log-${new Date().toISOString().slice(0, 10)}.csv`,
-      ["fecha,tipo,detalle,tx", ...entries.map((e) =>
-        [new Date(e.at).toISOString(), LEVEL_LABEL[e.level], e.text, e.tx ?? ""].map(csvCell).join(","),
-      )].join("\n"),
+      [
+        "fecha,tipo,detalle,tx",
+        ...entries.map((e) =>
+          [
+            new Date(e.at).toISOString(),
+            LEVEL_LABEL[e.level],
+            e.text,
+            e.tx ?? "",
+          ]
+            .map(csvCell)
+            .join(","),
+        ),
+      ].join("\n"),
     );
   const clear = () => {
     localStorage.removeItem(LOG_KEY);
@@ -1899,18 +2481,34 @@ function LogPanel({ entries }: { entries: LogEntry[] }) {
     <>
       <div className="panel-head filters">
         <label className="check">
-          <input type="checkbox" checked={onlyErrors} onChange={(e) => setOnlyErrors(e.target.checked)} /> solo
-          errores
+          <input
+            type="checkbox"
+            checked={onlyErrors}
+            onChange={(e) => setOnlyErrors(e.target.checked)}
+          />{" "}
+          solo errores
         </label>
-        <button className="btn-ghost" disabled={entries.length === 0} onClick={exportLog}>
+        <button
+          className="btn-ghost"
+          disabled={entries.length === 0}
+          onClick={exportLog}
+        >
           Exportar
         </button>
-        <button className="btn-link" disabled={entries.length === 0} onClick={clear}>
+        <button
+          className="btn-link"
+          disabled={entries.length === 0}
+          onClick={clear}
+        >
           Borrar
         </button>
       </div>
       <div className="scroll">
-        {rows.length === 0 && <p className="muted small">Nada registrado{onlyErrors ? ": sin errores" : ""}.</p>}
+        {rows.length === 0 && (
+          <p className="muted small">
+            Nada registrado{onlyErrors ? ": sin errores" : ""}.
+          </p>
+        )}
         <ul className="applog">
           {rows.map((e, i) => (
             <li key={`${e.at}-${i}`} className={`lv-${e.level}`}>
