@@ -3,8 +3,10 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { config as loadDotenv } from "dotenv";
+import { koiosUrl } from "./koios.js";
 import {
   BlockfrostProvider,
+  KoiosProvider,
   customNetwork,
   MeshWallet,
   type NetworkInput,
@@ -31,13 +33,15 @@ const demeterUrl = (network: Network, apiKey: string) =>
 //   • INDEXER_URL set → a local devnet is up (Yaci DevKit): YaciProvider, and
 //     the faucet (YACI_ADMIN_URL) can fund wallets.
 //   • INDEXER_URL absent → Demeter's Blockfrost-compatible API
-//     (DEMETER_API_KEY), or a Blockfrost project id (BLOCKFROST_PROJECT_ID).
-export type ChainProvider = BlockfrostProvider | YaciProvider;
+//     (DEMETER_API_KEY), a Blockfrost project id (BLOCKFROST_PROJECT_ID), or
+//     else Koios, which needs no key (KOIOS_TOKEN optional, for higher limits).
+export type ChainProvider = BlockfrostProvider | YaciProvider | KoiosProvider;
 
 export type ProviderConfig =
   | { kind: "yaci"; url: string; adminUrl?: string }
   | { kind: "blockfrost"; url: string }
-  | { kind: "blockfrost-id"; projectId: string };
+  | { kind: "blockfrost-id"; projectId: string }
+  | { kind: "koios"; network: Network; token?: string };
 
 export type CaudalEnv = {
   network: Network;
@@ -46,14 +50,17 @@ export type CaudalEnv = {
   mnemonic: string[];
 };
 
-export type EnvResult = { ok: true; env: CaudalEnv } | { ok: false; missing: string[] };
+export type EnvResult =
+  { ok: true; env: CaudalEnv } | { ok: false; missing: string[] };
 
 /**
  * Load configuration from the environment: the shared `../.env` (network and
  * connection details) and the gitignored `.env.local` (secrets), without
  * overriding anything already set in `process.env`.
  */
-export function loadEnv(envFiles = ["../.env", ".env.local", ".env"]): EnvResult {
+export function loadEnv(
+  envFiles = ["../.env", ".env.local", ".env"],
+): EnvResult {
   for (const path of envFiles) {
     if (existsSync(path)) loadDotenv({ path, override: false });
   }
@@ -63,12 +70,17 @@ export function loadEnv(envFiles = ["../.env", ".env.local", ".env"]): EnvResult
   const indexerUrl = (process.env.INDEXER_URL ?? "").trim();
 
   const missing: string[] = [];
-  if (!(network in NETWORK_IDS)) missing.push("CARDANO_NETWORK (one of preview|preprod|mainnet)");
+  if (!(network in NETWORK_IDS))
+    missing.push("CARDANO_NETWORK (one of preview|preprod|mainnet)");
 
   let provider: ProviderConfig;
   if (indexerUrl) {
     const adminUrl = (process.env.YACI_ADMIN_URL ?? "").trim();
-    provider = { kind: "yaci", url: indexerUrl, adminUrl: adminUrl || undefined };
+    provider = {
+      kind: "yaci",
+      url: indexerUrl,
+      adminUrl: adminUrl || undefined,
+    };
   } else {
     const apiKey = (process.env.DEMETER_API_KEY ?? "").trim();
     const projectId = (process.env.BLOCKFROST_PROJECT_ID ?? "").trim();
@@ -80,10 +92,12 @@ export function loadEnv(envFiles = ["../.env", ".env.local", ".env"]): EnvResult
     } else if (projectId) {
       provider = { kind: "blockfrost-id", projectId };
     } else {
-      missing.push(
-        "DEMETER_API_KEY or BLOCKFROST_PROJECT_ID (or start a local devnet: INDEXER_URL)",
-      );
-      provider = { kind: "blockfrost", url: "" };
+      const token = (process.env.KOIOS_TOKEN ?? "").trim();
+      provider = {
+        kind: "koios",
+        network: network in NETWORK_IDS ? network : "preprod",
+        token: token || undefined,
+      };
     }
   }
 
@@ -108,7 +122,16 @@ export function createProvider(config: ProviderConfig): ChainProvider {
       ? new YaciProvider(config.url, config.adminUrl)
       : new YaciProvider(config.url);
   }
-  if (config.kind === "blockfrost-id") return new BlockfrostProvider(config.projectId);
+  if (config.kind === "blockfrost-id")
+    return new BlockfrostProvider(config.projectId);
+  if (config.kind === "koios") {
+    return config.token
+      ? new KoiosProvider(
+          config.network === "mainnet" ? "api" : config.network,
+          config.token,
+        )
+      : new KoiosProvider(koiosUrl(config.network));
+  }
   // A URL (not a project id) selects Mesh's custom-endpoint mode.
   return new BlockfrostProvider(config.url);
 }
@@ -119,7 +142,10 @@ export function createProvider(config: ProviderConfig): ChainProvider {
  * new genesis), from the indexer's `/genesis` when it serves one (else 1 s
  * slots) and the latest block's time and slot.
  */
-export async function resolveNetwork(env: CaudalEnv, provider: ChainProvider): Promise<NetworkInput> {
+export async function resolveNetwork(
+  env: CaudalEnv,
+  provider: ChainProvider,
+): Promise<NetworkInput> {
   if (env.provider.kind !== "yaci") return env.network;
 
   let slotLengthMs = 1000;
@@ -127,9 +153,12 @@ export async function resolveNetwork(env: CaudalEnv, provider: ChainProvider): P
   let magic: number | undefined;
   try {
     const genesis = await provider.get("genesis");
-    if (Number(genesis?.slot_length) > 0) slotLengthMs = Number(genesis.slot_length) * 1000;
-    if (Number(genesis?.epoch_length) > 0) epochLength = Number(genesis.epoch_length);
-    if (Number.isSafeInteger(genesis?.network_magic)) magic = genesis.network_magic;
+    if (Number(genesis?.slot_length) > 0)
+      slotLengthMs = Number(genesis.slot_length) * 1000;
+    if (Number(genesis?.epoch_length) > 0)
+      epochLength = Number(genesis.epoch_length);
+    if (Number.isSafeInteger(genesis?.network_magic))
+      magic = genesis.network_magic;
   } catch {
     // No genesis endpoint (Yaci Store): keep the devnet default of 1 s slots.
   }
@@ -137,7 +166,9 @@ export async function resolveNetwork(env: CaudalEnv, provider: ChainProvider): P
   const slot = Number(block?.slot);
   const time = Number(block?.time);
   if (!Number.isFinite(slot) || !Number.isFinite(time)) {
-    throw new Error("The devnet returned no latest block to derive its slot timing");
+    throw new Error(
+      "The devnet returned no latest block to derive its slot timing",
+    );
   }
   return customNetwork({
     name: "devnet",
@@ -150,7 +181,11 @@ export async function resolveNetwork(env: CaudalEnv, provider: ChainProvider): P
 
 // ------------------------------- deployments ----------------------------------
 
-const projectRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..");
+const projectRoot = resolve(
+  dirname(fileURLToPath(import.meta.url)),
+  "..",
+  "..",
+);
 
 /** "devnet" on a local devnet, else the public network's name. */
 export function deploymentName(env: CaudalEnv): string {
@@ -257,7 +292,9 @@ export async function waitForTx(
       if (
         (await provider.fetchUTxOs(txHash)).length > 0 &&
         (address === undefined ||
-          (await provider.fetchAddressUTxOs(address)).some((u) => u.input.txHash === txHash))
+          (await provider.fetchAddressUTxOs(address)).some(
+            (u) => u.input.txHash === txHash,
+          ))
       )
         return;
     } catch {
@@ -278,7 +315,8 @@ export async function waitUntil(
   if (ms > 0) await wait(ms);
   const deadline = Date.now() + timeoutMs;
   while ((await chainTime(provider)) < time) {
-    if (Date.now() > deadline) throw new Error("the chain did not advance in time");
+    if (Date.now() > deadline)
+      throw new Error("the chain did not advance in time");
     await wait(2000);
   }
 }

@@ -23,6 +23,7 @@ import {
   cip30Wallet,
   type Contact,
   createProvider,
+  historySource,
   demoMnemonic,
   demoWallet,
   type DemoRole,
@@ -524,7 +525,7 @@ function Setup({ missingProvider }: { missingProvider: boolean }) {
             wallet, crear pagos que fluyen por segundo y cobrarlos.
           </p>
           <div className="row">
-            <a className="btn-primary btn-a" href="#top">
+            <a className="btn-primary btn-a" href="#como">
               Ver cómo funciona
             </a>
             <a
@@ -929,7 +930,7 @@ function Dashboard({
   const historyReader = useMemo(
     () =>
       session
-        ? new StreamHistory(provider, {
+        ? new StreamHistory(historySource(provider), {
             scriptAddress: session.caudal.scriptAddress,
             policyId: session.caudal.policyId,
             treasury: deployment.treasury,

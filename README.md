@@ -143,9 +143,13 @@ los datos del sitio. Ninguna frase semilla se guarda en el navegador.
 ## Red y direcciones
 
 La red activa está en [`.env`](.env) (`CARDANO_NETWORK=preprod`). Para preprod
-hace falta `DEMETER_API_KEY` o `BLOCKFROST_PROJECT_ID` en `off-chain/.env.local`,
-y para la web `VITE_CARDANO_NETWORK=preprod` + `VITE_BLOCKFROST_PROJECT_ID` en
-`frontend/.env.local` (con billeteras CIP-30: Lace, Eternl…).
+no hace falta ninguna clave: la CLI y la web usan [Koios](https://koios.rest),
+cuyo nivel público es gratuito y sin registro (Blockfrost dejó de aceptar
+cuentas nuevas y apaga su API de preprod el 30-dic-2026). Opcionalmente,
+`KOIOS_TOKEN` / `VITE_KOIOS_TOKEN` suben los límites, y `DEMETER_API_KEY` o
+`BLOCKFROST_PROJECT_ID` (CLI) y `VITE_BLOCKFROST_PROJECT_ID` (web) siguen
+funcionando si los tenés. La web publicada (Vercel, `Root Directory = frontend`)
+usa preprod por defecto; con billeteras CIP-30: Lace, Eternl…
 
 | Preprod | Valor |
 | --- | --- |

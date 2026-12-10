@@ -1,5 +1,6 @@
 import {
   BlockfrostProvider,
+  KoiosProvider,
   BrowserWallet,
   checkSignature,
   customNetwork,
@@ -18,6 +19,8 @@ import {
   CaudalContract,
   caudalParamsFor,
   chainTime,
+  KoiosHistorySource,
+  koiosUrl,
   ProtocolSettings,
 } from "../../off-chain/src/index.ts";
 
@@ -50,7 +53,7 @@ export function loadDeployment(): CaudalDeployment | null {
   return entry ? entry[1] : null;
 }
 
-export type Provider = YaciProvider | BlockfrostProvider;
+export type Provider = YaciProvider | BlockfrostProvider | KoiosProvider;
 
 export function createProvider(): Provider {
   if (NETWORK === "devnet") {
@@ -60,10 +63,26 @@ export function createProvider(): Provider {
       `${location.origin}/devnet-admin`,
     );
   }
+  // Blockfrost if a project id is configured; otherwise Koios, which needs
+  // no key (VITE_KOIOS_TOKEN is optional, for higher rate limits).
   const projectId = import.meta.env.VITE_BLOCKFROST_PROJECT_ID;
-  if (!projectId)
-    throw new Error("Set VITE_BLOCKFROST_PROJECT_ID in frontend/.env.local");
-  return new BlockfrostProvider(projectId);
+  if (projectId) return new BlockfrostProvider(projectId);
+  const token = import.meta.env.VITE_KOIOS_TOKEN;
+  return token
+    ? new KoiosProvider(NETWORK as "preprod", token)
+    : new KoiosProvider(koiosUrl(NETWORK));
+}
+
+/** What `StreamHistory` reads from: the provider, or Koios's adapter. */
+export function historySource(provider: Provider): {
+  get(path: string): Promise<unknown>;
+} {
+  if (provider instanceof KoiosProvider)
+    return new KoiosHistorySource(
+      koiosUrl(NETWORK as "preprod"),
+      import.meta.env.VITE_KOIOS_TOKEN || undefined,
+    );
+  return provider;
 }
 
 /** Same derivation as off-chain/src/node.ts `resolveNetwork`. */

@@ -14,6 +14,7 @@ import {
   formatAda,
   NETWORK,
   type Provider,
+  historySource,
   resolveNetwork,
   shortAddr,
 } from "./caudal";
@@ -49,6 +50,12 @@ export function Landing({
   // Without a deployment (e.g. preprod not launched yet) the page still
   // explains the product; only the live figures are missing.
   const offline = !provider || !deployment;
+  // Arriving with "#como" (e.g. from the app's "Ver cómo funciona"): the
+  // section only exists after this render, so scroll to it now.
+  useEffect(() => {
+    const id = location.hash.slice(1);
+    if (id && id !== "top") document.getElementById(id)?.scrollIntoView();
+  }, []);
   const wait = offline ? "—" : "…";
   useEffect(() => {
     if (!provider || !deployment) return;
@@ -65,7 +72,7 @@ export function Landing({
           wallet: {} as never,
           params: caudalParamsFor(deployment, networkId),
         });
-        history ??= new StreamHistory(provider, {
+        history ??= new StreamHistory(historySource(provider), {
           scriptAddress: contract.scriptAddress,
           policyId: contract.policyId,
           treasury: deployment.treasury,
