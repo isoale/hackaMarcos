@@ -44,6 +44,7 @@ import {
   NET_LABEL,
   NETWORK,
   SIM,
+  demoSampleTx,
   openSession,
   paymentKeyHash,
   type Provider,
@@ -72,7 +73,7 @@ type Config = {
 };
 
 const ROLE_LABEL: Record<DemoRole, string> = {
-  employer: "Empleador",
+  employer: "Empresa",
   worker: "Trabajador",
   admin: "Admin",
 };
@@ -1259,6 +1260,36 @@ function Dashboard({
     if (page === "personas" && r === "admin") setPage("resumen");
   };
 
+  /** Take the person to the «Crear pago» form (as Empresa in the demo). */
+  const goCreate = () => {
+    if (view !== "employer") pickMode("employer");
+    setPage("resumen");
+    const at = Date.now();
+    const find = () => {
+      const el = document.getElementById("crear-pago");
+      if (!el) {
+        if (Date.now() - at < 8000) setTimeout(find, 250);
+        return;
+      }
+      el.scrollIntoView({ behavior: "smooth", block: "center" });
+      el.classList.remove("flash");
+      void el.offsetWidth;
+      el.classList.add("flash");
+      el.querySelector<HTMLElement>("select, input")?.focus({
+        preventScroll: true,
+      });
+    };
+    setTimeout(find, 150);
+  };
+
+  const ROLE_INFO: Record<DemoRole, { sub: string }> = {
+    employer: { sub: "paga los sueldos" },
+    worker: { sub: "recibe y cobra" },
+    admin: { sub: "gobierna el protocolo" },
+  };
+  const addrOf = (r: DemoRole) =>
+    demoBook.find((c) => c.name === ROLE_LABEL[r])?.address;
+
   const emptyBlock =
     visible.length === 0 ? (
       <div className="empty">
@@ -1355,6 +1386,7 @@ function Dashboard({
       balance={balance}
       onRole={setRole}
       onFaucet={faucet}
+      onCreate={goCreate}
       busy={!!busy}
     />
   );
@@ -1377,23 +1409,25 @@ function Dashboard({
         </section>
       )}
       {session && config && view === "employer" && (
-        <CreateStream
-          session={session}
-          config={config}
-          balance={balance}
-          // Only people you could pay: never yourself or the admin.
-          book={book.filter(
-            (c) =>
-              paymentKeyHash(c.address) !== session.pkh && c.name !== "Admin",
-          )}
-          disabled={!!busy}
-          onFaucet={NETWORK === "devnet" ? faucet : undefined}
-          onContacts={setContacts}
-          onMeta={setMeta}
-          isVerified={isVerified}
-          run={run}
-          note={note}
-        />
+        <div id="crear-pago">
+          <CreateStream
+            session={session}
+            config={config}
+            balance={balance}
+            // Only people you could pay: never yourself or the admin.
+            book={book.filter(
+              (c) =>
+                paymentKeyHash(c.address) !== session.pkh && c.name !== "Admin",
+            )}
+            disabled={!!busy}
+            onFaucet={NETWORK === "devnet" ? faucet : undefined}
+            onContacts={setContacts}
+            onMeta={setMeta}
+            isVerified={isVerified}
+            run={run}
+            note={note}
+          />
+        </div>
       )}
       {session && view === "worker" && (
         <section className="card claim-card">
@@ -1496,18 +1530,48 @@ function Dashboard({
           </svg>
         </a>
         <div className="mode">
-          <small>{demo ? "Billetera demo" : "Qué querés hacer"}</small>
-          <div className="mode-seg">
-            {modes.map((x) => (
-              <button
-                key={x.id}
-                className={view === x.id ? "on" : ""}
-                onClick={() => pickMode(x.id)}
-              >
-                {x.label}
-              </button>
-            ))}
-          </div>
+          <small>{demo ? "Billeteras de la demo" : "Qué querés hacer"}</small>
+          {demo ? (
+            <div className="roles">
+              {modes.map((x) => {
+                const a = addrOf(x.id);
+                return (
+                  <button
+                    key={x.id}
+                    className={`role-card role-${x.id} ${view === x.id ? "on" : ""}`}
+                    onClick={() => pickMode(x.id)}
+                    title={a ?? x.label}
+                  >
+                    <span className="role-av">{x.label[0]}</span>
+                    <span className="role-txt">
+                      <b>{x.label}</b>
+                      <small>
+                        {ROLE_INFO[x.id].sub}
+                        {a ? ` · ${shortAddr(a)}` : ""}
+                      </small>
+                    </span>
+                    {view === x.id && <span className="role-on">en uso</span>}
+                  </button>
+                );
+              })}
+              <p className="roles-note">
+                Cada una es una billetera distinta. Tocá otra para cambiar de
+                persona.
+              </p>
+            </div>
+          ) : (
+            <div className="mode-seg">
+              {modes.map((x) => (
+                <button
+                  key={x.id}
+                  className={view === x.id ? "on" : ""}
+                  onClick={() => pickMode(x.id)}
+                >
+                  {x.label}
+                </button>
+              ))}
+            </div>
+          )}
         </div>
         <nav>
           {nav.map((n) => (
@@ -1616,8 +1680,24 @@ function Dashboard({
 
         <div className="page">
           <div className="hello">
-            <h1>{titles[page][0]}</h1>
-            <p>{titles[page][1]}</p>
+            <div>
+              <h1>{titles[page][0]}</h1>
+              <p>{titles[page][1]}</p>
+              {demo && (
+                <p className="using">
+                  Estás usando la billetera{" "}
+                  <b>{modes.find((x) => x.id === view)?.label}</b>
+                  {addrOf(view) ? ` (${shortAddr(addrOf(view)!)})` : ""}. Para
+                  ver el otro lado, cambiá de billetera en la barra lateral.
+                </p>
+              )}
+            </div>
+            {view === "employer" &&
+              (page === "resumen" || page === "pagos") && (
+                <button className="btn-primary cta-create" onClick={goCreate}>
+                  + Crear pago
+                </button>
+              )}
           </div>
 
           {page === "resumen" && (
@@ -1965,8 +2045,10 @@ function DemoTour({
   balance,
   onRole,
   onFaucet,
+  onCreate,
   busy,
 }: {
+  onCreate: () => void;
   history: HistoryEvent[];
   demoBook: Contact[];
   role: DemoRole;
@@ -1982,11 +2064,12 @@ function DemoTour({
     const c = demoBook.find((x) => x.name === name);
     return c ? paymentKeyHash(c.address) : "-";
   };
-  const emp = pkhOf("Empleador");
+  const emp = pkhOf("Empresa");
   const wrk = pkhOf("Trabajador");
   const opened = history.some(
     (e) =>
       e.kind === "create" &&
+      e.tx !== demoSampleTx() &&
       paymentKeyHash(e.sender) === emp &&
       paymentKeyHash(e.recipient) === wrk,
   );
@@ -2020,8 +2103,13 @@ function DemoTour({
     },
     {
       title: "Abrí un pago",
-      text: "En «Crear pago» elegí Trabajador, poné monto y duración, tocá «Continuar», revisá y firmá.",
+      text: "Como Empresa, en «Crear pago» elegí Trabajador, poné monto y duración, tocá «Continuar», revisá y firmá.",
       done: opened,
+      action: (
+        <button className="btn-link" onClick={onCreate}>
+          Ir a «Crear pago»
+        </button>
+      ),
     },
     {
       title: "Cambiá al trabajador",
@@ -2205,7 +2293,9 @@ function People({
                 sin certificar
               </span>
             )}
-            {!["Empleador", "Trabajador", "Admin"].includes(c.name) && (
+            {!["Empresa", "Empleador", "Trabajador", "Admin"].includes(
+              c.name,
+            ) && (
               <button
                 className="btn-link"
                 onClick={() => onContacts(removeContact(c.address))}

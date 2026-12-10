@@ -197,6 +197,9 @@ const submit = async (built: Signable) => {
  * Launch the protocol on a fresh in-memory chain and fund the three demo
  * roles; then open one stream so the demo has something flowing.
  */
+/** The tx of the sample stream opened at boot (the tour ignores it). */
+export let sampleTx = "";
+
 export async function bootDemo(deps: {
   words: (role: "employer" | "worker" | "admin") => string[];
   network: (chain: DemoChain) => Promise<NetworkInput>;
@@ -243,6 +246,7 @@ export async function bootDemo(deps: {
       end: start + 60 * 60_000,
     });
     await submit(first);
+    sampleTx = first.txHash;
   } catch (e) {
     // The demo still works without the sample stream.
     console.warn("Demo: no pude abrir el stream de ejemplo", e);

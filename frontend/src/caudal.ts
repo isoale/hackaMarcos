@@ -23,7 +23,10 @@ import {
   koiosUrl,
   ProtocolSettings,
 } from "../../off-chain/src/index.ts";
-import { bootDemo, type DemoChain } from "./demo";
+import { bootDemo, type DemoChain, sampleTx } from "./demo";
+
+/** The demo's pre-opened sample stream tx ("" when none). */
+export const demoSampleTx = () => sampleTx;
 
 // Browser wiring: which chain, which provider, which wallet. Everything that
 // builds transactions lives in ../off-chain/src and is shared with the CLI.
