@@ -37,7 +37,8 @@ Admin ──(propone + aplica)──▶ Settings: { pausa, comisión }   ◀─�
   [contracts-library](https://github.com/input-output-hk/contracts-library) de
   IOG, que el contrato lee como input de referencia. Cada cambio se propone y se
   aplica después de un time-lock (24 h por defecto en redes públicas), así que
-  todos ven el cambio antes de que entre en vigor. La comisión tiene un tope fijo en el script
+  todos ven el cambio antes de que entre en vigor. Hoy la autoridad es **una
+  sola clave** (ver [Gobernanza](#gobernanza-hoy-y-próxima-etapa)). La comisión tiene un tope fijo en el script
   (`max_fee_bps`), así que ni el admin puede subirla por encima.
 - **Modelo de negocio:** 0,30 % (30 bps) al crear el stream, a la tesorería,
   más un plan SaaS para empresas (panel, reportes, nómina multi-empleado).
@@ -107,9 +108,37 @@ streams en una misma transacción (doble satisfacción), UTxO falso sin NFT,
 cancelación sin quemar el NFT o con fecha retroactiva, creación con comisión
 impaga, depósito insuficiente, datum inválido o por encima del tope de
 comisión, y todo el comportamiento de pausa. Los tests `audit_*` reproducen
-cada hallazgo de la auditoría de seguridad de diciembre de 2026 (ningún robo de
-fondos posible; 1 hallazgo medio y 5 bajos, todos corregidos). Detalle en
-[`spec/caudal.md`](spec/caudal.md) §8.
+cada hallazgo de una revisión de seguridad interna de diciembre de 2026 (no es
+una auditoría formal externa): ningún robo de fondos encontrado; 1 hallazgo
+medio y 5 bajos, todos corregidos. Detalle en [`spec/caudal.md`](spec/caudal.md) §8.
+
+La salida real de todas las pruebas, con el devnet obligatorio, está en
+[`docs/test-evidence.md`](docs/test-evidence.md).
+
+## Gobernanza: hoy y próxima etapa
+
+**Hoy:** Settings tiene una sola clave de autorización (la del admin), con un
+time-lock entre proponer y aplicar. Esa clave puede **pausar la creación de
+streams nuevos** y **cambiar la comisión** dentro del tope `max_fee_bps` del
+script. No puede tocar los fondos de ningún stream: cobrar y cancelar no leen
+Settings, y la comisión de un stream queda fija al crearlo.
+
+**Próxima etapa (no implementada):** multifirma. La contracts-library ya acepta
+como autoridad una credencial de script (patrón *withdraw-0*), así que el
+cambio no toca el validador de Caudal: basta con lanzar Settings con un script
+nativo `2 de 3` (o el DAO de la librería) como autoridad de propuesta y de
+aplicación. Falta registrar esa credencial, armar las transacciones con varias
+firmas y la UI para juntarlas.
+
+## Privacidad
+
+Caudal **no es una nómina confidencial**. La cadena es pública: montos, fechas,
+direcciones del empleador y del trabajador, y la relación entre ellas se pueden
+ver en cualquier explorador. La app solo ordena la vista (cada rol ve lo suyo),
+pero eso no oculta nada en la cadena. Los nombres, puestos, la agenda de
+contactos y las pruebas de identidad quedan en el `localStorage` de **tu**
+navegador: no se publican ni viajan a ningún servidor, y se pierden si borrás
+los datos del sitio. Ninguna frase semilla se guarda en el navegador.
 
 ## Red y direcciones
 

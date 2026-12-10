@@ -29,9 +29,12 @@ test-off-chain:
     @just -f off-chain/Justfile test
 
 # --- Devnet (Yaci DevKit) ---
+# The devnet is REQUIRED by default: a missing Yaci DevKit fails the run instead
+# of skipping it, so a green `just test` always means the e2e really ran. Set
+# CARDANO_INIT_REQUIRE_DEVNET= (empty) to allow the skip, e.g. on a CI without Yaci.
 test-integration:
     @echo '{{BOLD + CYAN}}▶ devnet · integration test · Yaci DevKit{{NORMAL}}'
-    @just -f devnet/Justfile test
+    @CARDANO_INIT_REQUIRE_DEVNET="${CARDANO_INIT_REQUIRE_DEVNET-1}" just -f devnet/Justfile test
 
 # --- Frontend (Vite + React) ---
 build-frontend:

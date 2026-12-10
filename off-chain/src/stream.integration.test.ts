@@ -16,9 +16,10 @@ import { accrued, CaudalContract } from "./stream.js";
 // has been built. Otherwise it skips, so `just test` stays green without one.
 //
 // Flow: launch Settings → employer creates a 100 ADA stream to a worker →
-// a stranger cannot claim → worker claims what has accrued → pause: claim
-// fails, but the employer can still cancel → the worker is paid everything
-// accrued and the stream NFT is burned.
+// a stranger cannot claim → worker claims what has accrued → a short stream is
+// claimed in full after it ends (closes, deposit back) → pause: creating fails,
+// but the worker can still claim and the employer can still cancel → the
+// worker is paid everything accrued and the stream NFT is burned.
 
 for (const path of ["../.env", ".env.local", ".env"]) {
   if (existsSync(path)) loadDotenv({ path, override: false });

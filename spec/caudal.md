@@ -186,7 +186,7 @@ working.** Pausing exists to stop new exposure when something looks wrong, never
 to hold anyone's money: a worker can always take what has accrued, and an
 employer can always unwind a stream. Neither Claim nor Cancel reads Settings, so
 they also keep working if the Settings UTxO is malformed or unavailable. (An
-earlier version also blocked Claim; the December 2026 audit flagged that the
+earlier version also blocked Claim; the December 2026 security review flagged that the
 admin key could then hold back accrued wages, finding M1.)
 
 Every governance change is announced first: Settings' propose → apply has a
@@ -229,9 +229,10 @@ Each invariant has negative tests in `caudal.ak` (`create_fails_*`,
   as the Settings propose/apply authority) and is not part of the stream
   validator.
 
-## 8. Security audit (December 2026)
+## 8. Security review (December 2026)
 
-An independent review of commit `e5a763b` found no way to steal funds. Its
+An internal security review of commit `e5a763b` (not a formal external audit)
+found no way to steal funds. Its
 findings and their fixes, each with tests named `audit_*` in `caudal.ak`:
 
 | # | Severity | Finding | Fix |

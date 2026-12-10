@@ -17,7 +17,8 @@ use contracts_library/settings/utils.{get_settings_datum}
 
 /// Caudal's governable configuration.
 ///
-/// - `pause_protocol`: while `True`, no stream can be created or claimed.
+/// - `pause_protocol`: while `True`, no stream can be created. Claim and Cancel
+///   never read Settings, so they keep working.
 ///   Cancel keeps working (see spec/caudal.md, "Pause").
 /// - `fee_bps`: protocol fee, in basis points of `total`, charged once when a
 ///   stream is created. The `stream` validator refuses any value outside

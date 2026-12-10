@@ -207,9 +207,9 @@ export function Landing({ provider, deployment }: { provider: Provider; deployme
         <section id="seguridad" className="lsection">
           <h2>Qué garantiza el contrato</h2>
           <p className="muted">
-            Son invariantes del validador, no promesas de la interfaz. Cada una tiene tests en Aiken, incluidos
-            los de una auditoría independiente (diciembre de 2026: ningún robo de fondos posible, 6 hallazgos
-            menores, todos corregidos).
+            Son invariantes del validador, no promesas de la interfaz. Incluye 71 pruebas automatizadas
+            contra distintos intentos de alterar pagos, más un recorrido de punta a punta en un devnet.
+            Todavía no tiene una auditoría formal externa.
           </p>
           <div className="lsteps">
             <Step title="Nunca paga de más">

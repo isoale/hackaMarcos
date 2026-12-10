@@ -268,7 +268,7 @@ export function friendlyError(e: unknown): string {
       : "Tu billetera no tiene ADA. Cargale ADA de prueba desde el faucet de preprod.";
   if (/insufficient|not enough|UTxO Balance/i.test(raw))
     return "Saldo insuficiente: el monto más la comisión, el depósito y el fee de red superan lo que tenés.";
-  if (/paused/i.test(raw)) return "El protocolo está en pausa: por ahora no se pueden abrir streams ni cobrar.";
+  if (/paused/i.test(raw)) return "El protocolo está en pausa: por ahora no se pueden abrir streams nuevos (cobrar y cancelar siguen funcionando).";
   if (/declined|rejected by user|user canceled/i.test(raw)) return "Cancelaste la firma en la billetera.";
   if (/bech32|invalid address|Invalid.*address/i.test(raw)) return "La dirección del trabajador no es válida.";
   if (/Settings UTxO not found/i.test(raw))

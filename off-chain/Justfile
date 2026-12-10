@@ -67,7 +67,7 @@ stream-list: _install
     npx tsx src/cli.ts stream list
 
 # Claim what has accrued on stream <id> (a prefix is enough). Recipient only;
-# fails while the protocol is paused.
+# works even while the protocol is paused (pausing only stops new streams).
 stream-claim id: _install
     npx tsx src/cli.ts stream claim {{id}}
 
