@@ -262,7 +262,7 @@ export async function verifyProof(proof: Proof | undefined, address: string): Pr
 /** Turn what a wallet or provider threw into a sentence a user can act on. */
 export function friendlyError(e: unknown): string {
   const raw = String((e as Error)?.message ?? (e as { info?: string })?.info ?? e);
-  if (/No UTxOs found in wallet/i.test(raw))
+  if (/No UTxOs found in wallet|collateral/i.test(raw))
     return NETWORK === "devnet"
       ? "Tu billetera no tiene ADA todavía. Tocá «+ Fondear» arriba a la derecha y probá de nuevo."
       : "Tu billetera no tiene ADA. Cargale ADA de prueba desde el faucet de preprod.";

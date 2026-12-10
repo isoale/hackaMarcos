@@ -78,7 +78,8 @@ const DAY_MS = 86_400_000;
 const REFRESH_MS = 5_000;
 const ADA = 1_000_000n;
 
-type EventKind = "deposit" | "claim" | "done" | "close" | "gov" | "mine" | "info";
+type EventKind =
+  "deposit" | "claim" | "done" | "close" | "gov" | "mine" | "info";
 
 /**
  * Streams this tab just closed itself (final claim or cancel): the chain diff
@@ -212,34 +213,36 @@ export function App() {
 }
 
 type Access =
-  | { kind: "cip30"; wallet: string; role: DemoRole }
-  | { kind: "demo"; role: DemoRole };
+  { kind: "cip30"; wallet: string } | { kind: "demo"; role: DemoRole };
 const ACCESS_KEY = `caudal.${NETWORK}.access`;
 
-const ROLE_CARD: Record<
+const DEMO_CARD: Record<
   DemoRole,
   { title: string; text: string; icon: string }
 > = {
   employer: {
-    title: "Empresa",
-    text: "Abrís streams de sueldo, ves tu nómina y cancelás cuando quieras.",
+    title: "Empresa demo",
+    text: "Tiene ADA de prueba para abrir pagos.",
     icon: "🏢",
   },
   worker: {
-    title: "Trabajador",
-    text: "Ves lo que ganaste segundo a segundo y lo cobrás cuando quieras.",
+    title: "Trabajador demo",
+    text: "Recibe los pagos de la empresa demo.",
     icon: "👷",
   },
   admin: {
-    title: "Admin",
-    text: "Gobernanza del protocolo: pausa y comisión, con aviso previo.",
+    title: "Admin demo",
+    text: "Pegás la clave de off-chain/.env.local (queda solo en memoria).",
     icon: "🛡️",
   },
 };
 
-/** Sign-in: a CIP-30 wallet is the main path; demo wallets only on devnet. */
+/**
+ * Sign-in: connect a wallet first. What you can do comes from the chain
+ * afterwards (who pays you, whose key governs): choosing a screen never grants
+ * a permission, the contract checks every signature.
+ */
 function Enter({ onEnter }: { onEnter: (a: Access) => void }) {
-  const [role, setRole] = useState<DemoRole>("employer");
   const wallets = availableCip30();
   return (
     <div className="enter-wrap">
@@ -248,31 +251,18 @@ function Enter({ onEnter }: { onEnter: (a: Access) => void }) {
           <a href="#top" className="link">
             ← Caudal
           </a>
-          <span className="chip">{NETWORK}</span>
+          <NetBadge />
         </div>
-        <h1>Entrá con tu wallet</h1>
+        <h1>Conectá tu wallet</h1>
         <p className="lead">
-          No hay usuario ni contraseña: tu identidad es tu wallet y los permisos
-          salen de la cadena. Tus claves nunca salen de la wallet: cada
-          operación la aprobás vos.
+          No hay usuario ni contraseña: tu identidad es tu wallet. Después de
+          conectarla vas a ver lo que te corresponde: <b>Pagar</b> siempre,{" "}
+          <b>Cobrar</b> si alguien te paga, y <b>Admin</b> solo si tu clave
+          gobierna el protocolo. Antes de cada operación te mostramos qué vas a
+          firmar; tus claves nunca salen de la wallet.
         </p>
+        <NetworkBanner />
 
-        <h2 className="enter-step">1. ¿Qué vas a hacer?</h2>
-        <div className="enter-roles">
-          {(Object.keys(ROLE_CARD) as DemoRole[]).map((r) => (
-            <button
-              key={r}
-              className={`enter-role ${role === r ? "on" : ""}`}
-              onClick={() => setRole(r)}
-            >
-              <span className="enter-icon">{ROLE_CARD[r].icon}</span>
-              <b>{ROLE_CARD[r].title}</b>
-              <span className="muted">{ROLE_CARD[r].text}</span>
-            </button>
-          ))}
-        </div>
-
-        <h2 className="enter-step">2. Conectá</h2>
         <div className="enter-grid">
           <section className="panel enter-panel">
             <h3>🔐 Wallet CIP-30 · recomendado</h3>
@@ -282,12 +272,10 @@ function Enter({ onEnter }: { onEnter: (a: Access) => void }) {
                   <button
                     key={w.id}
                     className="btn-primary"
-                    onClick={() =>
-                      onEnter({ kind: "cip30", wallet: w.id, role })
-                    }
+                    onClick={() => onEnter({ kind: "cip30", wallet: w.id })}
                   >
-                    <img src={w.icon} alt="" width={18} height={18} /> Entrar
-                    con {w.name}
+                    <img src={w.icon} alt="" width={18} height={18} /> Conectar{" "}
+                    {w.name}
                   </button>
                 ))}
               </div>
@@ -321,7 +309,7 @@ function Enter({ onEnter }: { onEnter: (a: Access) => void }) {
               La wallet firma cada transacción en su propia ventana; la app
               nunca ve tus palabras.
               {NETWORK === "devnet" &&
-                " Ojo: las wallets de navegador no se conectan a un devnet local."}
+                " Ojo: las wallets de navegador no se conectan a un devnet local; para probar acá usá las billeteras demo."}
             </p>
           </section>
 
@@ -331,25 +319,24 @@ function Enter({ onEnter }: { onEnter: (a: Access) => void }) {
                 🧪 Billeteras demo{" "}
                 <span className="chip chip-warn">solo devnet</span>
               </h3>
-              <p className="muted">
-                Para probar sin instalar nada: empresa y trabajador demo son
-                iguales en todos los navegadores, así podés pagar en una pestaña
-                y cobrar en otra. Sus claves son públicas: nunca las uses con
-                plata real.
+              <p className="muted small">
+                Para probar sin instalar nada. Sus claves son públicas: nunca
+                las uses con plata real. Empezá por la empresa: un recorrido
+                guiado te lleva hasta el cobro.
               </p>
-              <button
-                className="btn-ghost wide"
-                onClick={() => onEnter({ kind: "demo", role })}
-              >
-                Entrar como {ROLE_CARD[role].title.toLowerCase()} demo
-              </button>
-              {role === "admin" && (
-                <p className="small muted">
-                  Para admin vas a pegar el MNEMONIC de{" "}
-                  <code>off-chain/.env.local</code>. Queda solo en memoria: no
-                  se guarda en el navegador.
-                </p>
-              )}
+              <div className="enter-roles">
+                {(Object.keys(DEMO_CARD) as DemoRole[]).map((r) => (
+                  <button
+                    key={r}
+                    className="enter-role"
+                    onClick={() => onEnter({ kind: "demo", role: r })}
+                  >
+                    <span className="enter-icon">{DEMO_CARD[r].icon}</span>
+                    <b>{DEMO_CARD[r].title}</b>
+                    <span className="muted">{DEMO_CARD[r].text}</span>
+                  </button>
+                ))}
+              </div>
             </section>
           )}
         </div>
@@ -357,6 +344,131 @@ function Enter({ onEnter }: { onEnter: (a: Access) => void }) {
     </div>
   );
 }
+
+/** Network tag, always visible. */
+function NetBadge() {
+  return (
+    <span className={`netbadge net-${NETWORK}`}>{NETWORK.toUpperCase()}</span>
+  );
+}
+
+/** What network this is, what that means, and that the chain is public. */
+function NetworkBanner({ scriptAddress }: { scriptAddress?: string }) {
+  return (
+    <div className={`netbanner net-${NETWORK}`}>
+      <NetBadge />
+      <span>
+        {NETWORK === "devnet"
+          ? "Red de prueba local: el ADA no tiene valor y la cadena se borra al reiniciar el devnet."
+          : "Red de prueba pública de Cardano: el ADA no tiene valor."}{" "}
+        Las direcciones y los montos en Cardano son <b>públicos</b>: la app
+        ordena lo que ves, pero no lo vuelve privado.
+        {NETWORK === "preprod" && scriptAddress && (
+          <>
+            {" "}
+            <a
+              href={`https://preprod.cardanoscan.io/address/${scriptAddress}`}
+              target="_blank"
+              rel="noreferrer"
+            >
+              Ver el contrato en Cardanoscan ↗
+            </a>
+          </>
+        )}
+      </span>
+    </div>
+  );
+}
+
+// ------------------------------------------------------------- review step
+// Every transaction is shown in plain words, with its real network fee,
+// before the wallet is asked to sign it.
+
+type ReviewReq = {
+  title: string;
+  rows: [string, ReactNode][];
+  fee: bigint;
+  note?: string;
+  confirm: string;
+  danger?: boolean;
+};
+let openReview:
+  ((r: ReviewReq & { resolve: (ok: boolean) => void }) => void) | null = null;
+
+/** Ask the user to review a built transaction. Resolves true to sign. */
+function reviewTx(r: ReviewReq): Promise<boolean> {
+  return new Promise((resolve) =>
+    openReview ? openReview({ ...r, resolve }) : resolve(true),
+  );
+}
+
+function feeOf(built: unknown): bigint {
+  try {
+    return BigInt(String((built as { fee?: unknown }).fee ?? 0));
+  } catch {
+    return 0n;
+  }
+}
+
+function ReviewModal({
+  req,
+  onClose,
+}: {
+  req: ReviewReq & { resolve: (ok: boolean) => void };
+  onClose: () => void;
+}) {
+  const done = (ok: boolean) => {
+    req.resolve(ok);
+    onClose();
+  };
+  return (
+    <div
+      className="modal-back"
+      role="dialog"
+      aria-modal="true"
+      aria-label={req.title}
+    >
+      <div className="modal">
+        <h3>{req.title}</h3>
+        <p className="small muted">
+          Revisá antes de firmar. Después tu wallet te va a pedir la firma.
+        </p>
+        <dl className="facts review">
+          {req.rows.map(([k, v]) => (
+            <div key={k}>
+              <dt>{k}</dt>
+              <dd>{v}</dd>
+            </div>
+          ))}
+          <div>
+            <dt>Costo de red (lo cobra Cardano)</dt>
+            <dd>{formatAda(req.fee, 6)} ADA</dd>
+          </div>
+        </dl>
+        {req.note && <p className="small muted">{req.note}</p>}
+        <p className="small muted">
+          La transacción vence en {TX_TTL_MS / 60_000} minutos: si tardás más,
+          la red la rechaza y la armás de nuevo.
+        </p>
+        <div className="row modal-actions">
+          <button className="btn-ghost" onClick={() => done(false)}>
+            Volver
+          </button>
+          <button
+            className={req.danger ? "btn-danger strong" : "btn-primary"}
+            onClick={() => done(true)}
+            autoFocus
+          >
+            {req.confirm}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+const fullAddr = (a: string) => <code className="addr">{a}</code>;
+const when = (ms: number) => new Date(ms).toLocaleString();
 
 /** A render bug shows a way out instead of a blank page. */
 class ErrorBoundary extends Component<
@@ -480,7 +592,9 @@ function Dashboard({
   const deployment = useMemo(() => loadDeployment()!, []);
   const demo = access.kind === "demo";
   const [session, setSession] = useState<Session | null>(null);
-  const [role, setRole] = useState<DemoRole>(access.role);
+  const [role, setRole] = useState<DemoRole>(
+    access.kind === "demo" ? access.role : "employer",
+  );
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [feed, setFeed] = useState<FeedItem[]>([]);
@@ -491,7 +605,19 @@ function Dashboard({
   const [demoBook, setDemoBook] = useState<Contact[]>([]);
   const [contacts, setContacts] = useState<Contact[]>(loadContacts);
   const [now, setNow] = useState(Date.now());
-  const [viewSel, setViewSel] = useState<DemoRole>(access.role);
+  const [viewSel, setViewSel] = useState<DemoRole>("employer");
+  // With a real wallet the first screen follows the chain: "Cobrar" when
+  // someone pays you, otherwise "Pagar". You can switch any time.
+  const viewPicked = useRef(false);
+  const [review, setReview] = useState<
+    (ReviewReq & { resolve: (ok: boolean) => void }) | null
+  >(null);
+  useEffect(() => {
+    openReview = setReview;
+    return () => {
+      openReview = null;
+    };
+  }, []);
   const [lastSync, setLastSync] = useState<number | null>(null);
   const [browserAlerts, setBrowserAlerts] = useState(
     () =>
@@ -912,7 +1038,20 @@ function Dashboard({
 
   // What the screen is about: on devnet the demo role, with a real wallet
   // the view the user picks. Each view shows its own streams first.
-  const view: DemoRole = demo ? role : viewSel;
+  const canAdmin = !!session && session.pkh === deployment.settings.authKeyHash;
+  const view: DemoRole = demo
+    ? role
+    : viewSel === "admin" && !canAdmin
+      ? "employer"
+      : viewSel;
+  useEffect(() => {
+    if (demo || viewPicked.current || !session || streams.length === 0) return;
+    if (
+      streams.some((st) => paymentKeyHash(st.datum.recipient) === session.pkh)
+    )
+      setViewSel("worker");
+    viewPicked.current = true;
+  }, [demo, session, streams]);
   const isMineFor = (st: Stream) =>
     view === "worker"
       ? paymentKeyHash(st.datum.recipient) === pkh
@@ -952,7 +1091,23 @@ function Dashboard({
       for (const [i, st] of claimable.entries()) {
         step(`stream ${i + 1} de ${claimable.length}: armando y firmando`);
         const { built, amount } = await session.caudal.claim(st);
-        if (amount + st.datum.withdrawn === st.datum.total) closedByMe.add(st.id);
+        const ok = await reviewTx({
+          title: `Cobro ${i + 1} de ${claimable.length}`,
+          confirm: `Firmar y cobrar ${formatAda(amount, 2)} ADA`,
+          fee: feeOf(built),
+          rows: [
+            ["De", meta[st.id]?.company ?? nameOf(st.datum.sender)],
+            [
+              "Disponible que cobrás",
+              <b key="a">{formatAda(amount, 6)} ADA</b>,
+            ],
+            ["Ya cobrado antes", `${formatAda(st.datum.withdrawn, 2)} ADA`],
+          ],
+          note: "Cada pago es una transacción aparte: tu wallet pide una firma por cada uno.",
+        });
+        if (!ok) continue;
+        if (amount + st.datum.withdrawn === st.datum.total)
+          closedByMe.add(st.id);
         const tx = await signAndSubmit(built);
         step(`stream ${i + 1} de ${claimable.length}: esperando confirmación`);
         await waitForTx(session.provider, tx);
@@ -1039,32 +1194,46 @@ function Dashboard({
             {browserAlerts ? "🔔" : "🔕"}
           </button>
           {demo ? (
-            <div className="seg">
+            <div className="seg" title="Cada botón es otra billetera demo">
+              <span className="seg-label">Billetera demo</span>
               {(Object.keys(ROLE_LABEL) as DemoRole[]).map((r) => (
                 <button
                   key={r}
                   className={role === r ? "on" : ""}
                   onClick={() => setRole(r)}
                 >
-                  {ROLE_LABEL[r]}
+                  {r === "employer" ? "Empresa" : ROLE_LABEL[r]}
                 </button>
               ))}
             </div>
           ) : (
-            <div className="seg">
-              {(Object.keys(ROLE_LABEL) as DemoRole[]).map((r) => (
+            <div className="seg" title="Lo que podés hacer con esta wallet">
+              <button
+                className={view === "employer" ? "on" : ""}
+                onClick={() => {
+                  viewPicked.current = true;
+                  setViewSel("employer");
+                }}
+              >
+                Pagar
+              </button>
+              <button
+                className={view === "worker" ? "on" : ""}
+                onClick={() => {
+                  viewPicked.current = true;
+                  setViewSel("worker");
+                }}
+              >
+                Cobrar
+              </button>
+              {canAdmin && (
                 <button
-                  key={r}
-                  className={viewSel === r ? "on" : ""}
-                  onClick={() => setViewSel(r)}
+                  className={view === "admin" ? "on" : ""}
+                  onClick={() => setViewSel("admin")}
                 >
-                  {r === "employer"
-                    ? "Pago"
-                    : r === "worker"
-                      ? "Cobro"
-                      : "Admin"}
+                  Admin
                 </button>
-              ))}
+              )}
             </div>
           )}
           {demo && (
@@ -1088,7 +1257,7 @@ function Dashboard({
           <button
             className="btn-ghost"
             onClick={onExit}
-            title="Cambiar de wallet o de rol"
+            title="Desconectar y elegir otra wallet"
           >
             Salir
           </button>
@@ -1104,6 +1273,8 @@ function Dashboard({
           )}
         </div>
       </header>
+      <NetworkBanner scriptAddress={session?.caudal.scriptAddress} />
+      {review && <ReviewModal req={review} onClose={() => setReview(null)} />}
 
       {/* ------------------------------------------------------------ metrics */}
       <section className="kpis">
@@ -1209,6 +1380,17 @@ function Dashboard({
       {/* -------------------------------------------------------------- body */}
       <main className="body">
         <aside className="side">
+          {demo && (
+            <DemoTour
+              history={history}
+              demoBook={demoBook}
+              role={role}
+              balance={balance}
+              onRole={setRole}
+              onFaucet={faucet}
+              busy={!!busy}
+            />
+          )}
           {!session && (
             <section className="panel">
               <p className="muted">
@@ -1281,7 +1463,9 @@ function Dashboard({
               balance={balance}
               // Only people you could pay: never yourself or the admin.
               book={book.filter(
-                (c) => paymentKeyHash(c.address) !== session.pkh && c.name !== "Admin",
+                (c) =>
+                  paymentKeyHash(c.address) !== session.pkh &&
+                  c.name !== "Admin",
               )}
               disabled={!!busy}
               onFaucet={NETWORK === "devnet" ? faucet : undefined}
@@ -1332,7 +1516,8 @@ function Dashboard({
             <>
               <div className="panel-head">
                 <h3>
-                  {streamsTitle} ({view === "admin" ? streams.length : roleCount})
+                  {streamsTitle} (
+                  {view === "admin" ? streams.length : roleCount})
                 </h3>
               </div>
               <div className="scroll grid-streams">
@@ -1405,7 +1590,9 @@ function Dashboard({
                           <span
                             className={`pill ${e.kind === "complete" ? "pill-activo" : "pill-programado"}`}
                           >
-                            {e.kind === "complete" ? "✓ completado" : "⏹ cancelado"}
+                            {e.kind === "complete"
+                              ? "✓ completado"
+                              : "⏹ cancelado"}
                           </span>
                           <span className="finished-who">
                             <b>
@@ -1419,7 +1606,9 @@ function Dashboard({
                           </span>
                           <span className="muted small">
                             {c ? `${formatAda(c.total, 2)} ADA` : ""}
-                            {e.kind === "cancel" && view !== "worker" && e.refund > 0n
+                            {e.kind === "cancel" &&
+                            view !== "worker" &&
+                            e.refund > 0n
                               ? ` · volvieron ${formatAda(e.refund, 2)}`
                               : ""}
                           </span>
@@ -1513,6 +1702,152 @@ function Dashboard({
   );
 }
 
+/** Devnet demo, step by step: each step is checked from the chain. */
+function DemoTour({
+  history,
+  demoBook,
+  role,
+  balance,
+  onRole,
+  onFaucet,
+  busy,
+}: {
+  history: HistoryEvent[];
+  demoBook: Contact[];
+  role: DemoRole;
+  balance: bigint | null;
+  onRole: (r: DemoRole) => void;
+  onFaucet: () => void;
+  busy: boolean;
+}) {
+  const [hidden, setHidden] = useState(
+    () => localStorage.getItem("caudal.tour.hidden") === "1",
+  );
+  const pkhOf = (name: string) => {
+    const c = demoBook.find((x) => x.name === name);
+    return c ? paymentKeyHash(c.address) : "-";
+  };
+  const emp = pkhOf("Empleador");
+  const wrk = pkhOf("Trabajador");
+  const opened = history.some(
+    (e) =>
+      e.kind === "create" &&
+      paymentKeyHash(e.sender) === emp &&
+      paymentKeyHash(e.recipient) === wrk,
+  );
+  const claimed = history.some(
+    (e) =>
+      (e.kind === "claim" || e.kind === "complete") &&
+      paymentKeyHash(e.recipient) === wrk,
+  );
+  const funded = opened || (role === "employer" && (balance ?? 0n) > 0n);
+  const switched = claimed || (opened && role === "worker");
+  const steps: {
+    title: string;
+    text: string;
+    done: boolean;
+    action?: ReactNode;
+  }[] = [
+    {
+      title: "Fondeá la empresa",
+      text: "Con la billetera demo Empresa, pedí ADA de prueba.",
+      done: funded,
+      action:
+        role !== "employer" ? (
+          <button className="btn-link" onClick={() => onRole("employer")}>
+            Ir a Empresa
+          </button>
+        ) : (
+          <button className="btn-link" disabled={busy} onClick={onFaucet}>
+            + Fondear
+          </button>
+        ),
+    },
+    {
+      title: "Abrí un pago",
+      text: "En «Pagar con un stream» elegí Trabajador, poné monto y duración, revisá y firmá.",
+      done: opened,
+    },
+    {
+      title: "Cambiá al trabajador",
+      text: "Pasá a la billetera demo Trabajador: vas a ver el saldo subir cada segundo.",
+      done: switched,
+      action: opened && role !== "worker" && (
+        <button className="btn-link" onClick={() => onRole("worker")}>
+          Ir a Trabajador
+        </button>
+      ),
+    },
+    {
+      title: "Cobrá",
+      text:
+        role === "worker" && (balance ?? 0n) === 0n
+          ? "Antes, fondeá la billetera del trabajador: necesita un poco de ADA para el costo de red. Después tocá «Cobrar», revisá y firmá."
+          : "Tocá «Cobrar», revisá el detalle y firmá. Lo cobrado llega a la billetera del trabajador.",
+      done: claimed,
+      action: role === "worker" && (balance ?? 0n) === 0n && (
+        <button className="btn-link" disabled={busy} onClick={onFaucet}>
+          + Fondear
+        </button>
+      ),
+    },
+  ];
+  const next = steps.findIndex((x) => !x.done);
+  if (hidden) {
+    return (
+      <button
+        className="btn-ghost small"
+        onClick={() => {
+          localStorage.removeItem("caudal.tour.hidden");
+          setHidden(false);
+        }}
+      >
+        Mostrar el recorrido guiado
+      </button>
+    );
+  }
+  return (
+    <section className="panel tour">
+      <div className="panel-head">
+        <h3>Recorrido de la demo</h3>
+        <button
+          className="btn-link"
+          onClick={() => {
+            localStorage.setItem("caudal.tour.hidden", "1");
+            setHidden(true);
+          }}
+        >
+          ocultar
+        </button>
+      </div>
+      <ol>
+        {steps.map((st, i) => (
+          <li
+            key={st.title}
+            className={st.done ? "done" : i === next ? "on" : ""}
+          >
+            <b>
+              {st.done ? "✓ " : `${i + 1}. `}
+              {st.title}
+            </b>
+            {i === next && (
+              <span className="small muted">
+                {" "}
+                {st.text} {st.action}
+              </span>
+            )}
+          </li>
+        ))}
+      </ol>
+      {next === -1 && (
+        <p className="small hint-ok">
+          ¡Listo! Hiciste el circuito completo: pagar, fluir y cobrar.
+        </p>
+      )}
+    </section>
+  );
+}
+
 function Kpi(props: {
   label: string;
   value: string;
@@ -1599,6 +1934,7 @@ function CreateStream({
   const [company, setCompany] = useState("");
   const [scheduled, setScheduled] = useState(false);
   const [startAt, setStartAt] = useState("");
+  const [wiz, setWiz] = useState<1 | 2>(1);
 
   // The recipient may be typed as a contact name or a raw address.
   const q = recipient.trim();
@@ -1645,7 +1981,43 @@ function CreateStream({
         start,
         end: start + durationMs,
       });
-      step("firmando");
+      const netFee = feeOf(built);
+      step("revisá la operación");
+      const ok = await reviewTx({
+        title: "Revisá el pago antes de firmar",
+        confirm: `Firmar y abrir el pago`,
+        fee: netFee,
+        rows: [
+          [
+            "Para",
+            workerName.trim() ||
+              contact?.name ||
+              known?.name ||
+              "dirección sin nombre",
+          ],
+          ["Dirección completa", fullAddr(resolved)],
+          ["Activo", "ADA"],
+          ["Monto que fluye", `${formatAda(total, 2)} ADA`],
+          ["Empieza", when(start)],
+          ["Termina", when(start + durationMs)],
+          ["Ritmo", `${perHour.toFixed(4)} ADA por hora`],
+          [
+            `Comisión del protocolo (${config.feeBps / 100} %)`,
+            `${formatAda(fee, 2)} ADA`,
+          ],
+          [
+            "Depósito reembolsable",
+            `${formatAda(deposit, 2)} ADA (vuelve cuando el stream se cierra)`,
+          ],
+          [
+            "Sale de tu billetera en total",
+            <b key="t">{formatAda(total + fee + deposit + netFee, 2)} ADA</b>,
+          ],
+        ],
+        note: "El trabajador va a poder cobrar lo ganado en cualquier momento. Vos podés cancelar: le pagás lo ganado hasta ese momento y te vuelve el resto.",
+      });
+      if (!ok) return;
+      step("firmando en tu wallet");
       const tx = await signAndSubmit(built);
       const name = workerName.trim() || contact?.name || known?.name;
       // Details stay off-chain (no personal data in the datum).
@@ -1666,6 +2038,7 @@ function CreateStream({
         `Abriste un stream de ${formatAda(total, 2)} ADA para ${name ?? shortAddr(resolved)}${concept.trim() ? ` (${concept.trim()})` : ""}`,
         tx,
       );
+      setWiz(1);
     });
 
   const addContact = () => {
@@ -1678,226 +2051,268 @@ function CreateStream({
 
   return (
     <section className="panel">
-      <h3>Abrir un stream</h3>
+      <h3>Pagar con un stream</h3>
       <p className="muted small">
         El monto se bloquea en el contrato y se libera mientras corre el tiempo.
       </p>
+      <ol className="wizard">
+        <li className={wiz === 1 ? "on" : "done"}>Destinatario</li>
+        <li className={wiz === 2 ? "on" : ""}>Monto y duración</li>
+        <li>Revisión y firma</li>
+      </ol>
+      {wiz === 1 && (
+        <>
+          <div className="row">
+            <label>
+              Nombre del trabajador
+              <input
+                value={workerName}
+                onChange={(e) => setWorkerName(e.target.value)}
+                placeholder="Marcos Pérez"
+              />
+            </label>
+            <label>
+              Puesto o concepto
+              <input
+                value={concept}
+                onChange={(e) => setConcept(e.target.value)}
+                placeholder="Dev frontend · diciembre"
+              />
+            </label>
+          </div>
+          <label>
+            Empresa (opcional)
+            <input
+              value={company}
+              onChange={(e) => setCompany(e.target.value)}
+              placeholder="Estudio Pampa"
+            />
+          </label>
+          <label>
+            Billetera del trabajador
+            <input
+              value={recipient}
+              onChange={(e) => setRecipient(e.target.value)}
+              placeholder="contacto de la agenda o dirección addr_test1…"
+              list="caudal-book"
+              className={problem ? "invalid" : resolved ? "valid" : ""}
+            />
+            <datalist id="caudal-book">
+              {book.map((c) => (
+                <option key={c.address} value={c.name}>
+                  {shortAddr(c.address)}
+                </option>
+              ))}
+            </datalist>
+          </label>
+          {problem ? (
+            <p className="hint-err small">{problem}</p>
+          ) : resolved ? (
+            <p className="hint-ok small">
+              → {contact?.name ?? known?.name ?? "dirección válida"} ·{" "}
+              {shortAddr(resolved)} ·{" "}
+              {verifiedRecipient ? (
+                <span className="verified">
+                  ✓ firmó que controla esta billetera
+                </span>
+              ) : (
+                <span
+                  className="muted"
+                  title="Pedile que entre a Caudal con su billetera y toque «Certificar mi billetera»"
+                >
+                  sin certificar
+                </span>
+              )}
+            </p>
+          ) : null}
 
-      <div className="row">
-        <label>
-          Nombre del trabajador
-          <input
-            value={workerName}
-            onChange={(e) => setWorkerName(e.target.value)}
-            placeholder="Marcos Pérez"
-          />
-        </label>
-        <label>
-          Puesto o concepto
-          <input
-            value={concept}
-            onChange={(e) => setConcept(e.target.value)}
-            placeholder="Dev frontend · diciembre"
-          />
-        </label>
-      </div>
-      <label>
-        Empresa (opcional)
-        <input
-          value={company}
-          onChange={(e) => setCompany(e.target.value)}
-          placeholder="Estudio Pampa"
-        />
-      </label>
-      <label>
-        Billetera del trabajador
-        <input
-          value={recipient}
-          onChange={(e) => setRecipient(e.target.value)}
-          placeholder="contacto de la agenda o dirección addr_test1…"
-          list="caudal-book"
-          className={problem ? "invalid" : resolved ? "valid" : ""}
-        />
-        <datalist id="caudal-book">
-          {book.map((c) => (
-            <option key={c.address} value={c.name}>
-              {shortAddr(c.address)}
-            </option>
-          ))}
-        </datalist>
-      </label>
-      {problem ? (
-        <p className="hint-err small">{problem}</p>
-      ) : resolved ? (
-        <p className="hint-ok small">
-          → {contact?.name ?? known?.name ?? "dirección válida"} ·{" "}
-          {shortAddr(resolved)} ·{" "}
-          {verifiedRecipient ? (
-            <span className="verified">
-              ✓ firmó que controla esta billetera
-            </span>
-          ) : (
-            <span
-              className="muted"
-              title="Pedile que entre a Caudal con su billetera y toque «Certificar mi billetera»"
-            >
-              sin certificar
-            </span>
-          )}
-        </p>
-      ) : null}
-
-      <div className="book">
-        {book.map((c) => (
-          <span key={c.address} className="contact" title={c.address}>
-            <button className="chip-btn" onClick={() => setRecipient(c.name)}>
-              {c.name}
-            </button>
-            {!["Empleador", "Trabajador", "Admin"].includes(c.name) && (
+          <div className="book">
+            {book.map((c) => (
+              <span key={c.address} className="contact" title={c.address}>
+                <button
+                  className="chip-btn"
+                  onClick={() => setRecipient(c.name)}
+                >
+                  {c.name}
+                </button>
+                {!["Empleador", "Trabajador", "Admin"].includes(c.name) && (
+                  <button
+                    className="chip-x"
+                    title="Quitar de la agenda"
+                    onClick={() => onContacts(removeContact(c.address))}
+                  >
+                    ×
+                  </button>
+                )}
+              </span>
+            ))}
+            {!adding ? (
               <button
-                className="chip-x"
-                title="Quitar de la agenda"
-                onClick={() => onContacts(removeContact(c.address))}
+                className="chip-btn ghost"
+                onClick={() => setAdding(true)}
               >
-                ×
+                + contacto
               </button>
+            ) : (
+              <div className="row add-contact">
+                <input
+                  placeholder="nombre (ej. Marcos)"
+                  value={newName}
+                  onChange={(e) => setNewName(e.target.value)}
+                />
+                <button
+                  className="btn-ghost"
+                  disabled={!resolved || !newName.trim()}
+                  onClick={addContact}
+                >
+                  Guardar
+                </button>
+              </div>
             )}
-          </span>
-        ))}
-        {!adding ? (
-          <button className="chip-btn ghost" onClick={() => setAdding(true)}>
-            + contacto
-          </button>
-        ) : (
-          <div className="row add-contact">
-            <input
-              placeholder="nombre (ej. Marcos)"
-              value={newName}
-              onChange={(e) => setNewName(e.target.value)}
-            />
-            <button
-              className="btn-ghost"
-              disabled={!resolved || !newName.trim()}
-              onClick={addContact}
-            >
-              Guardar
-            </button>
           </div>
-        )}
-      </div>
-      {adding && (
-        <p className="muted small">
-          Pegá la dirección en «Trabajador», escribí un nombre y guardala.
-        </p>
-      )}
-
-      <div className="row">
-        <label>
-          Monto total (ADA)
-          <input
-            value={ada}
-            onChange={(e) => setAda(e.target.value)}
-            inputMode="decimal"
-          />
-        </label>
-        <label>
-          Duración
-          <div className="row nowrap">
-            <input
-              value={length}
-              onChange={(e) => setLength(e.target.value)}
-              inputMode="numeric"
-            />
-            <select
-              value={unit}
-              onChange={(e) => setUnit(e.target.value as Unit)}
-            >
-              <option value="min">min</option>
-              <option value="h">horas</option>
-              <option value="d">días</option>
-            </select>
-          </div>
-        </label>
-      </div>
-
-      <div className="row nowrap">
-        <label className="check">
-          <input
-            type="checkbox"
-            checked={scheduled}
-            onChange={(e) => setScheduled(e.target.checked)}
-          />
-          Programar inicio
-        </label>
-        {scheduled && (
-          <input
-            type="datetime-local"
-            value={startAt}
-            onChange={(e) => setStartAt(e.target.value)}
-            className={badStart ? "invalid" : ""}
-          />
-        )}
-      </div>
-
-      <dl className="facts">
-        <div>
-          <dt>Fluye a</dt>
-          <dd>
-            {perHour.toFixed(4)} ADA/h · ≈ {perMonth.toFixed(0)} ADA/mes
-          </dd>
-        </div>
-        <div>
-          <dt>{scheduled ? "Empieza / termina" : "Termina"}</dt>
-          <dd>
-            {durationMs > 0
-              ? `${scheduled && startMs ? `${new Date(startMs).toLocaleString()} → ` : ""}${new Date((startMs ?? Date.now()) + durationMs).toLocaleString()}`
-              : "—"}
-          </dd>
-        </div>
-        <div>
-          <dt>Comisión ({config.feeBps / 100} %, mín. 1)</dt>
-          <dd>{formatAda(fee, 2)} ADA</dd>
-        </div>
-        <div>
-          <dt>Depósito reembolsable</dt>
-          <dd>{formatAda(deposit, 0)} ADA</dd>
-        </div>
-        <div className="total">
-          <dt>Sale de tu billetera</dt>
-          <dd>≈ {formatAda(total + fee + deposit, 2)} ADA</dd>
-        </div>
-      </dl>
-
-      {short && (
-        <div className="hint-warn small">
-          No te alcanza: tenés {formatAda(balance ?? 0n, 2)} ADA y necesitás ≈{" "}
-          {formatAda(needed, 2)}.
-          {onFaucet && (
-            <button className="btn-link" onClick={onFaucet}>
-              Fondear ahora
-            </button>
+          {adding && (
+            <p className="muted small">
+              Pegá la dirección en «Billetera del trabajador», escribí un nombre
+              y guardala.
+            </p>
           )}
-        </div>
+          <button
+            className="btn-primary wide"
+            disabled={!resolved || isSelf}
+            onClick={() => setWiz(2)}
+          >
+            Siguiente: monto y duración →
+          </button>
+        </>
       )}
+      {wiz === 2 && (
+        <>
+          <p className="small hint-ok">
+            Para{" "}
+            {workerName.trim() ||
+              contact?.name ||
+              known?.name ||
+              "este trabajador"}{" "}
+            · {resolved ? shortAddr(resolved) : ""}{" "}
+            <button className="btn-link" onClick={() => setWiz(1)}>
+              cambiar
+            </button>
+          </p>
 
-      <button
-        className="btn-primary wide"
-        disabled={
-          disabled ||
-          config.paused ||
-          !resolved ||
-          isSelf ||
-          total <= 0n ||
-          durationMs <= 0 ||
-          short ||
-          badStart
-        }
-        onClick={submit}
-      >
-        {config.paused
-          ? "Protocolo en pausa"
-          : `Abrir stream de ${formatAda(total, 2)} ADA`}
-      </button>
+          <div className="row">
+            <label>
+              Monto total (ADA)
+              <input
+                value={ada}
+                onChange={(e) => setAda(e.target.value)}
+                inputMode="decimal"
+              />
+            </label>
+            <label>
+              Duración
+              <div className="row nowrap">
+                <input
+                  value={length}
+                  onChange={(e) => setLength(e.target.value)}
+                  inputMode="numeric"
+                />
+                <select
+                  value={unit}
+                  onChange={(e) => setUnit(e.target.value as Unit)}
+                >
+                  <option value="min">min</option>
+                  <option value="h">horas</option>
+                  <option value="d">días</option>
+                </select>
+              </div>
+            </label>
+          </div>
+
+          <div className="row nowrap">
+            <label className="check">
+              <input
+                type="checkbox"
+                checked={scheduled}
+                onChange={(e) => setScheduled(e.target.checked)}
+              />
+              Programar inicio
+            </label>
+            {scheduled && (
+              <input
+                type="datetime-local"
+                value={startAt}
+                onChange={(e) => setStartAt(e.target.value)}
+                className={badStart ? "invalid" : ""}
+              />
+            )}
+          </div>
+
+          <dl className="facts">
+            <div>
+              <dt>Fluye a</dt>
+              <dd>
+                {perHour.toFixed(4)} ADA/h · ≈ {perMonth.toFixed(0)} ADA/mes
+              </dd>
+            </div>
+            <div>
+              <dt>{scheduled ? "Empieza / termina" : "Termina"}</dt>
+              <dd>
+                {durationMs > 0
+                  ? `${scheduled && startMs ? `${new Date(startMs).toLocaleString()} → ` : ""}${new Date((startMs ?? Date.now()) + durationMs).toLocaleString()}`
+                  : "—"}
+              </dd>
+            </div>
+            <div>
+              <dt>Comisión ({config.feeBps / 100} %, mín. 1)</dt>
+              <dd>{formatAda(fee, 2)} ADA</dd>
+            </div>
+            <div>
+              <dt>Depósito reembolsable</dt>
+              <dd>{formatAda(deposit, 0)} ADA</dd>
+            </div>
+            <div className="total">
+              <dt>Sale de tu billetera</dt>
+              <dd>≈ {formatAda(total + fee + deposit, 2)} ADA</dd>
+            </div>
+          </dl>
+
+          {short && (
+            <div className="hint-warn small">
+              No te alcanza: tenés {formatAda(balance ?? 0n, 2)} ADA y necesitás
+              ≈ {formatAda(needed, 2)}.
+              {onFaucet && (
+                <button className="btn-link" onClick={onFaucet}>
+                  Fondear ahora
+                </button>
+              )}
+            </div>
+          )}
+
+          <div className="row nowrap">
+            <button className="btn-ghost" onClick={() => setWiz(1)}>
+              ← Atrás
+            </button>
+            <button
+              className="btn-primary wide"
+              disabled={
+                disabled ||
+                config.paused ||
+                !resolved ||
+                isSelf ||
+                total <= 0n ||
+                durationMs <= 0 ||
+                short ||
+                badStart
+              }
+              onClick={submit}
+            >
+              {config.paused
+                ? "Protocolo en pausa: no se abren pagos nuevos"
+                : "Revisar y firmar →"}
+            </button>
+          </div>
+        </>
+      )}
     </section>
   );
 }
@@ -1937,17 +2352,41 @@ function StreamCard({
   const done = now >= d.end;
   const status = done ? "terminado" : now < d.start ? "programado" : "activo";
   const perHour = (Number(d.total) / 1e6 / (d.end - d.start)) * 3_600_000;
-  const [confirming, setConfirming] = useState(false);
-  // Cancel pays what accrues by the tx's upper bound (never less than now).
-  const cancelOwed =
-    accrued(d.total, d.start, d.end, now + TX_TTL_MS) - d.withdrawn;
 
   const claim = () =>
     run("Cobrando", async (step) => {
       step("armando la transacción");
       const { built, amount } = await session.caudal.claim(stream);
-      if (amount + d.withdrawn === d.total) closedByMe.add(stream.id);
-      step("firmando");
+      const final = amount + d.withdrawn === d.total;
+      const netFee = feeOf(built);
+      step("revisá la operación");
+      const ok = await reviewTx({
+        title: final ? "Revisá tu último cobro" : "Revisá tu cobro",
+        confirm: `Firmar y cobrar ${formatAda(amount, 2)} ADA`,
+        fee: netFee,
+        rows: [
+          ["De", meta?.company ?? nameOf(d.sender)],
+          [
+            "Disponible que cobrás ahora",
+            <b key="a">{formatAda(amount, 6)} ADA</b>,
+          ],
+          ["Ya cobrado antes", `${formatAda(d.withdrawn, 2)} ADA`],
+          [
+            "Todavía no devengado",
+            `${formatAda(d.total - d.withdrawn - amount, 2)} ADA`,
+          ],
+          [
+            "Llega a tu billetera (menos el costo de red)",
+            `≈ ${formatAda(amount - netFee, 4)} ADA`,
+          ],
+        ],
+        note: final
+          ? "Es el último cobro: el stream se cierra y el depósito vuelve a la empresa."
+          : "El contrato paga todo lo disponible hasta este momento; el resto sigue fluyendo.",
+      });
+      if (!ok) return;
+      if (final) closedByMe.add(stream.id);
+      step("firmando en tu wallet");
       const tx = await signAndSubmit(built);
       step("esperando confirmación en la cadena");
       await waitForTx(session.provider, tx);
@@ -1962,11 +2401,32 @@ function StreamCard({
 
   const cancel = () =>
     run("Cancelando", async (step) => {
-      setConfirming(false);
       step("armando la transacción");
       const { built, toRecipient } = await session.caudal.cancel(stream);
+      const back = d.total - d.withdrawn - toRecipient + d.deposit;
+      step("revisá la operación");
+      const ok = await reviewTx({
+        title: "Revisá la cancelación",
+        confirm: "Firmar y cancelar el stream",
+        danger: true,
+        fee: feeOf(built),
+        rows: [
+          ["Trabajador", meta?.worker ?? nameOf(d.recipient)],
+          ["Dirección del trabajador", fullAddr(d.recipient)],
+          [
+            "Recibe lo ganado hasta ahora",
+            <b key="r">{formatAda(toRecipient, 4)} ADA</b>,
+          ],
+          [
+            "Vuelve a vos",
+            `${formatAda(back, 2)} ADA (incluye ${formatAda(d.deposit, 2)} de depósito)`,
+          ],
+        ],
+        note: `Se paga lo ganado hasta que confirme la red (máx. ${TX_TTL_MS / 60_000} min), así que el trabajador puede recibir un poco más. No se puede deshacer.`,
+      });
+      if (!ok) return;
       closedByMe.add(stream.id);
-      step("firmando");
+      step("firmando en tu wallet");
       const tx = await signAndSubmit(built);
       step("esperando confirmación en la cadena");
       await waitForTx(session.provider, tx);
@@ -2012,7 +2472,7 @@ function StreamCard({
           {status}
         </span>
       </div>
-      <small className="muted">Disponible</small>
+      <small className="muted">Disponible para cobrar</small>
       <div className="amount">
         {formatAda(available, 4)} <span>ADA</span>
       </div>
@@ -2023,51 +2483,35 @@ function StreamCard({
           style={{ width: `${Math.min(100, claimedPct)}%` }}
         />
       </div>
-      <div className="row space small muted">
+      <div className="split small">
         <span>
-          {formatAda(flowed, 2)} de {formatAda(d.total, 2)} ADA
+          <i className="sw sw-avail" /> Disponible{" "}
+          <b>{formatAda(available, 2)}</b>
         </span>
-        <span>cobrado {formatAda(d.withdrawn, 2)}</span>
+        <span>
+          <i className="sw sw-claimed" /> Ya cobrado{" "}
+          <b>{formatAda(d.withdrawn, 2)}</b>
+        </span>
+        <span>
+          <i className="sw sw-future" /> Sin devengar{" "}
+          <b>{formatAda(d.total - flowed, 2)}</b>
+        </span>
       </div>
       <div className="stream-foot">
         <small className="muted" title={new Date(d.end).toLocaleString()}>
           {timeLeft(d.end - now)}
         </small>
         <div className="row">
-          {isSender &&
-            (confirming ? (
-              <>
-                <small className="muted confirm">
-                  Al trabajador ≈ {formatAda(cancelOwed, 2)} · vuelve a vos ≈{" "}
-                  {formatAda(d.total - d.withdrawn - cancelOwed + d.deposit, 2)}{" "}
-                  ADA (incluye {formatAda(d.deposit, 0)} de depósito). Se paga
-                  lo ganado hasta que confirme la red (máx. {TX_TTL_MS / 60_000}{" "}
-                  min). ¿Seguro?
-                </small>
-                <button
-                  className="btn-danger"
-                  disabled={disabled}
-                  onClick={cancel}
-                >
-                  Sí, cancelar
-                </button>
-                <button
-                  className="btn-ghost"
-                  onClick={() => setConfirming(false)}
-                >
-                  No
-                </button>
-              </>
-            ) : (
-              <button
-                className="btn-ghost"
-                disabled={disabled}
-                onClick={() => setConfirming(true)}
-                title={`Paga ${formatAda(available, 2)} ADA al trabajador y te devuelve el resto`}
-              >
-                Cancelar
-              </button>
-            ))}
+          {isSender && (
+            <button
+              className="btn-ghost"
+              disabled={disabled}
+              onClick={cancel}
+              title="Paga lo ganado al trabajador y te devuelve el resto. Antes de firmar ves el detalle."
+            >
+              Cancelar
+            </button>
+          )}
           {isRecipient && (
             <button
               className="btn-primary"
