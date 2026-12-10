@@ -1,6 +1,15 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Component, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
-import { accrued, creationFee, type Stream } from "../../off-chain/src/index.ts";
+import {
+  accrued,
+  creationFee,
+  type HistoryEvent,
+  type HistoryKind,
+  type Stream,
+  StreamHistory,
+  summarize,
+  TX_TTL_MS,
+} from "../../off-chain/src/index.ts";
 import {
   availableCip30,
   cip30Wallet,
@@ -72,6 +81,51 @@ const KIND_ICON: Record<EventKind, string> = {
   info: "•",
 };
 
+// ------------------------------------------------------------------ app log
+// What happened in this browser: chain events seen, actions started, done or
+// failed, and errors. Kept in localStorage (last 300) and exportable.
+
+type LogLevel = "event" | "action" | "ok" | "error";
+type LogEntry = { at: number; level: LogLevel; text: string; tx?: string };
+const LOG_KEY = `caudal.${NETWORK}.log`;
+const logListeners = new Set<(l: LogEntry[]) => void>();
+
+function readLog(): LogEntry[] {
+  try {
+    return JSON.parse(localStorage.getItem(LOG_KEY) ?? "[]") as LogEntry[];
+  } catch {
+    return [];
+  }
+}
+
+function appendLog(level: LogLevel, text: string, tx?: string) {
+  const next = [{ at: Date.now(), level, text, tx }, ...readLog()].slice(0, 300);
+  try {
+    localStorage.setItem(LOG_KEY, JSON.stringify(next));
+  } catch {
+    // storage full or blocked: the log is best effort
+  }
+  logListeners.forEach((f) => f(next));
+}
+
+if (typeof window !== "undefined") {
+  window.addEventListener("error", (e) => appendLog("error", `Error de la app: ${e.message}`));
+  window.addEventListener("unhandledrejection", (e) =>
+    appendLog("error", `Error sin manejar: ${String((e.reason as Error)?.message ?? e.reason)}`),
+  );
+}
+
+function download(name: string, text: string, type = "text/csv") {
+  const url = URL.createObjectURL(new Blob([text], { type }));
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = name;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+const csvCell = (v: string) => (/[",\n;]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
+
 export function App() {
   const deployment = useMemo(loadDeployment, []);
   const provider = useMemo<Provider | null>(() => {
@@ -83,7 +137,41 @@ export function App() {
   }, []);
 
   if (!deployment || !provider) return <Setup missingProvider={!provider} />;
-  return <Dashboard provider={provider} />;
+  return (
+    <ErrorBoundary>
+      <Dashboard provider={provider} />
+    </ErrorBoundary>
+  );
+}
+
+/** A render bug shows a way out instead of a blank page. */
+class ErrorBoundary extends Component<{ children: ReactNode }, { error: Error | null }> {
+  state = { error: null as Error | null };
+  static getDerivedStateFromError(error: Error) {
+    return { error };
+  }
+  componentDidCatch(error: Error) {
+    appendLog("error", `La pantalla falló: ${error.message}`);
+  }
+  render() {
+    if (!this.state.error) return this.props.children;
+    return (
+      <main className="setup">
+        <Brand />
+        <section className="panel">
+          <h2>Algo se rompió en la pantalla</h2>
+          <p className="muted">
+            Tus fondos no se tocan: están en el contrato y solo se mueven con tu firma. Recargá la página;
+            el detalle quedó en el log.
+          </p>
+          <pre>{this.state.error.message}</pre>
+          <button className="btn-primary" onClick={() => location.reload()}>
+            Recargar
+          </button>
+        </section>
+      </main>
+    );
+  }
 }
 
 function Setup({ missingProvider }: { missingProvider: boolean }) {
@@ -180,6 +268,14 @@ function Dashboard({ provider }: { provider: Provider }) {
     () => typeof Notification !== "undefined" && Notification.permission === "granted",
   );
   const [unseen, setUnseen] = useState(0);
+  const [center, setCenter] = useState<"streams" | "history">("streams");
+  const [right, setRight] = useState<"feed" | "log">("feed");
+  const [log, setLog] = useState<LogEntry[]>(readLog);
+  useEffect(() => {
+    logListeners.add(setLog);
+    return () => void logListeners.delete(setLog);
+  }, []);
+  const logErrors = log.filter((l) => l.level === "error" && Date.now() - l.at < 3_600_000).length;
   const [meta, setMeta] = useState<Record<string, StreamMeta>>(loadStreamMeta);
   const [proofs, setProofs] = useState<Record<string, Proof>>(loadProofs);
   const [verified, setVerified] = useState<Set<string>>(new Set());
@@ -225,6 +321,7 @@ function Dashboard({ provider }: { provider: Provider }) {
       seenTx.current.add(tx);
     }
     const item: FeedItem = { id: nextId.current++, kind, text, tx, at: Date.now() };
+    appendLog(kind === "mine" ? "ok" : "event", text, tx);
     setFeed((f) => [item, ...f].slice(0, 40));
     setToasts((t) => [...t, item].slice(-4));
     setTimeout(() => setToasts((t) => t.filter((x) => x.id !== item.id)), 6_000);
@@ -355,6 +452,7 @@ function Dashboard({ provider }: { provider: Provider }) {
     [note],
   );
 
+  const lastSyncError = useRef<string | null>(null);
   const refresh = useCallback(async () => {
     if (!session) return;
     try {
@@ -368,10 +466,49 @@ function Dashboard({ provider }: { provider: Provider }) {
       setConfig(c);
       setBalance(b);
       setLastSync(Date.now());
+      lastSyncError.current = null;
     } catch (e) {
-      setError(friendlyError(e));
+      const msg = friendlyError(e);
+      // A dropped connection repeats every 5 s: report it once.
+      if (lastSyncError.current !== msg) {
+        lastSyncError.current = msg;
+        setError(msg);
+        appendLog("error", `Lectura de la cadena: ${msg}`);
+      }
     }
   }, [session, provider, detectEvents]);
+
+  // ---- history, rebuilt from the chain
+  const [history, setHistory] = useState<HistoryEvent[]>([]);
+  const [historyError, setHistoryError] = useState<string | null>(null);
+  const historyReader = useMemo(
+    () =>
+      session
+        ? new StreamHistory(provider, {
+            scriptAddress: session.caudal.scriptAddress,
+            policyId: session.caudal.policyId,
+            treasury: deployment.treasury,
+            networkId: NETWORK === "devnet" || NETWORK === "preprod" ? 0 : 1,
+          })
+        : null,
+    // One reader per deployment: switching wallets keeps the cache.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [provider, deployment, !!session],
+  );
+  const refreshHistory = useCallback(async () => {
+    if (!historyReader) return;
+    try {
+      setHistory(await historyReader.refresh());
+      setHistoryError(null);
+    } catch (e) {
+      setHistoryError(friendlyError(e));
+    }
+  }, [historyReader]);
+  useEffect(() => {
+    refreshHistory();
+    const id = setInterval(refreshHistory, 12_000);
+    return () => clearInterval(id);
+  }, [refreshHistory]);
 
   useEffect(() => {
     refresh();
@@ -384,16 +521,25 @@ function Dashboard({ provider }: { provider: Provider }) {
     return () => clearInterval(id);
   }, []);
 
+  const busyRef = useRef(false);
   const run: Runner = async (label, fn) => {
+    // One action at a time: a double click never builds two transactions.
+    if (busyRef.current) return;
+    busyRef.current = true;
     setBusy(label);
     setError(null);
+    appendLog("action", label);
     try {
       await fn((text) => setBusy(`${label} · ${text}`));
     } catch (e) {
-      setError(`${label}: ${friendlyError(e)}`);
+      const msg = `${label}: ${friendlyError(e)}`;
+      setError(msg);
+      appendLog("error", `${msg} [${String((e as Error)?.message ?? e).slice(0, 300)}]`);
     } finally {
+      busyRef.current = false;
       setBusy(null);
       refresh();
+      refreshHistory();
     }
   };
 
@@ -431,6 +577,8 @@ function Dashboard({ provider }: { provider: Provider }) {
     let payPerMs = 0;
     let payLocked = 0n;
     let payCount = 0;
+    let payAvailable = 0n;
+    let payDeposits = 0n;
     for (const s of streams) {
       const a = accrued(s.datum.total, s.datum.start, s.datum.end, now);
       const avail = a - s.datum.withdrawn;
@@ -445,6 +593,8 @@ function Dashboard({ provider }: { provider: Provider }) {
       }
       if (paymentKeyHash(s.datum.sender) === pkh) {
         payCount += 1;
+        payAvailable += avail;
+        payDeposits += s.datum.deposit;
         payLocked += lovelaceIn(s);
         if (flowingAt(s, now)) payPerMs += rate(s);
       }
@@ -462,6 +612,7 @@ function Dashboard({ provider }: { provider: Provider }) {
     return {
       available, availableMine, locked, committed, claimed, flowed, perMs, today, fees, flowing,
       minePerMs, mineClaimed, mineCommitted, mineFlowed, mineCount, payPerMs, payLocked, payCount,
+      payAvailable, payDeposits,
     };
   }, [streams, now, pkh, config]);
 
@@ -483,6 +634,10 @@ function Dashboard({ provider }: { provider: Provider }) {
       return a.datum.end - b.datum.end;
     });
   const roleCount = streams.filter(isMineFor).length;
+  const acct = useMemo(
+    () => summarize(history, paymentKeyHash, view === "admin" ? undefined : pkh || "-"),
+    [history, pkh, view],
+  );
 
   const claimable = streams.filter(
     (st) =>
@@ -594,52 +749,98 @@ function Dashboard({ provider }: { provider: Provider }) {
       {/* ------------------------------------------------------------ metrics */}
       <section className="kpis">
         {view === "worker" ? (
-          <Kpi
-            label="Tuyo para cobrar"
-            value={`${formatAda(m.availableMine, 2)} ADA`}
-            accent
-            sub={`de ${m.mineCount} streams · en todo el protocolo ${formatAda(m.available, 2)} ADA`}
-          />
+          <>
+            <Kpi
+              label="Tuyo para cobrar"
+              value={`${formatAda(m.availableMine, 2)} ADA`}
+              accent
+              sub={`de ${m.mineCount} streams activos`}
+            />
+            <Kpi
+              label="Ganado en total"
+              value={`${formatAda(acct.received + m.availableMine, 2)} ADA`}
+              sub="cobrado + listo para cobrar"
+            />
+            <Kpi
+              label="Ya cobrado"
+              value={`${formatAda(acct.received, 2)} ADA`}
+              sub={`${acct.claims} cobros · ${acct.closed} streams cerrados`}
+            />
+            <Kpi
+              label="Falta que fluya"
+              value={`${formatAda(m.mineCommitted - m.mineFlowed, 2)} ADA`}
+              sub={`de ${formatAda(m.mineCommitted, 2)} ADA comprometidos`}
+              progress={m.mineCommitted > 0n ? Number((m.mineFlowed * 1000n) / m.mineCommitted) / 10 : 0}
+            />
+            <Kpi
+              label="Te llega"
+              value={`${((m.minePerMs * 3_600_000) / 1e6).toFixed(2)} ADA/h`}
+              sub="sumando todos tus streams"
+            />
+          </>
         ) : view === "employer" ? (
-          <Kpi
-            label="Tu nómina fluye a"
-            value={`${((m.payPerMs * 3_600_000) / 1e6).toFixed(2)} ADA/h`}
-            accent
-            sub={`${m.payCount} streams · ${formatAda(m.payLocked, 2)} ADA bloqueados tuyos`}
-          />
+          <>
+            <Kpi
+              label="Tu nómina fluye a"
+              value={`${((m.payPerMs * 3_600_000) / 1e6).toFixed(2)} ADA/h`}
+              accent
+              sub={`${m.payCount} streams activos`}
+            />
+            <Kpi
+              label="Depositado en streams"
+              value={`${formatAda(acct.committed, 2)} ADA`}
+              sub={`${acct.created} streams · comisiones ${formatAda(acct.feesPaid, 2)} ADA`}
+            />
+            <Kpi
+              label="Pagado a trabajadores"
+              value={`${formatAda(acct.paidToWorkers, 2)} ADA`}
+              sub={`+ ${formatAda(m.payAvailable, 2)} ADA ya ganados, sin cobrar`}
+            />
+            <Kpi
+              label="Devuelto a vos"
+              value={`${formatAda(acct.refunded + acct.depositsBack, 2)} ADA`}
+              sub={`${formatAda(acct.refunded, 2)} no usados + ${formatAda(acct.depositsBack, 2)} de depósitos`}
+            />
+            <Kpi
+              label="Bloqueado ahora"
+              value={`${formatAda(m.payLocked, 2)} ADA`}
+              sub={`incluye ${formatAda(m.payDeposits, 2)} ADA de depósitos reembolsables`}
+            />
+          </>
         ) : (
-          <Kpi
-            label="Disponible para cobrar"
-            value={`${formatAda(m.available, 2)} ADA`}
-            accent
-            sub="suma de todos los streams"
-          />
+          <>
+            <Kpi
+              label="Bloqueado en el contrato (TVL)"
+              value={`${formatAda(m.locked, 2)} ADA`}
+              accent
+              sub={`${streams.length} streams activos · ${m.flowing} fluyendo`}
+            />
+            <Kpi
+              label="Volumen total"
+              value={`${formatAda(acct.committed, 2)} ADA`}
+              sub={`${acct.created} streams creados · ${acct.closed} cerrados`}
+            />
+            <Kpi
+              label="Comisiones cobradas"
+              value={`${formatAda(acct.feesPaid, 2)} ADA`}
+              sub={
+                config
+                  ? `${config.feeBps} bps al crear (mín. 1 ADA) · tope ${deployment.maxFeeBps} bps`
+                  : "…"
+              }
+            />
+            <Kpi
+              label="Pagado a trabajadores"
+              value={`${formatAda(acct.paidToWorkers, 2)} ADA`}
+              sub={`devuelto a empleadores ${formatAda(acct.refunded + acct.depositsBack, 2)} ADA`}
+            />
+            <Kpi
+              label="Fluyendo ahora"
+              value={`${((m.perMs * 1000) / 1e6).toFixed(4)} ADA/s`}
+              sub={`${formatAda(BigInt(Math.floor(m.today)), 2)} ADA en las próximas 24 h`}
+            />
+          </>
         )}
-        <Kpi
-          label="Fluyendo ahora"
-          value={`${((m.perMs * 1000) / 1e6).toFixed(4)} ADA/s`}
-          sub={`${formatAda(BigInt(Math.floor(m.today)), 2)} ADA en las próximas 24 h`}
-        />
-        <Kpi
-          label="Bloqueado en el contrato"
-          value={`${formatAda(m.locked, 2)} ADA`}
-          sub={`${streams.length} streams · ${m.flowing} fluyendo`}
-        />
-        <Kpi
-          label="Ya cobrado"
-          value={`${formatAda(m.claimed, 2)} ADA`}
-          sub={`fluyó ${formatAda(m.flowed, 2)} de ${formatAda(m.committed, 2)} ADA`}
-          progress={m.committed > 0n ? Number((m.flowed * 1000n) / m.committed) / 10 : 0}
-        />
-        <Kpi
-          label="Comisiones del protocolo"
-          value={`${formatAda(m.fees, 2)} ADA`}
-          sub={
-            config
-              ? `${config.feeBps} bps al crear (mín. 1 ADA) · tope ${deployment.maxFeeBps} bps`
-              : "…"
-          }
-        />
       </section>
 
       {/* -------------------------------------------------------------- body */}
@@ -728,6 +929,25 @@ function Dashboard({ provider }: { provider: Provider }) {
         </aside>
 
         <section className="streams panel">
+          <div className="tabs">
+            <button className={center === "streams" ? "on" : ""} onClick={() => setCenter("streams")}>
+              Streams
+            </button>
+            <button className={center === "history" ? "on" : ""} onClick={() => setCenter("history")}>
+              Historial ({history.length})
+            </button>
+          </div>
+          {center === "history" ? (
+            <HistoryPanel
+              events={history}
+              error={historyError}
+              pkh={pkh}
+              nameOf={nameOf}
+              meta={meta}
+              mineDefault={view !== "admin"}
+            />
+          ) : (
+          <>
           <div className="panel-head">
             <h3>{filter === "role" ? streamsTitle : "Todos los streams"}</h3>
             <div className="seg small">
@@ -785,13 +1005,23 @@ function Dashboard({ provider }: { provider: Provider }) {
                 />
               ))}
           </div>
+          </>
+          )}
         </section>
 
         <aside className="activity panel">
-          <div className="panel-head">
-            <h3>Actividad</h3>
-            <span className="muted small">depósitos y retiros en vivo</span>
+          <div className="tabs">
+            <button className={right === "feed" ? "on" : ""} onClick={() => setRight("feed")}>
+              Actividad
+            </button>
+            <button className={right === "log" ? "on" : ""} onClick={() => setRight("log")}>
+              Log{logErrors > 0 ? ` (${logErrors} errores)` : ""}
+            </button>
           </div>
+          {right === "log" ? (
+            <LogPanel entries={log} />
+          ) : (
+          <>
           <div className="scroll">
             {feed.length === 0 && (
               <p className="muted small">
@@ -817,6 +1047,8 @@ function Dashboard({ provider }: { provider: Provider }) {
           <p className="foot muted small">
             Cancelar funciona aunque el protocolo esté en pausa: los fondos nunca quedan atrapados.
           </p>
+          </>
+          )}
         </aside>
       </main>
 
@@ -1186,6 +1418,8 @@ function StreamCard({
   const status = paused ? "en pausa" : done ? "terminado" : now < d.start ? "programado" : "activo";
   const perHour = (Number(d.total) / 1e6 / (d.end - d.start)) * 3_600_000;
   const [confirming, setConfirming] = useState(false);
+  // Cancel pays what accrues by the tx's upper bound (never less than now).
+  const cancelOwed = accrued(d.total, d.start, d.end, now + TX_TTL_MS) - d.withdrawn;
 
   const claim = () =>
     run("Cobrando", async (step) => {
@@ -1264,7 +1498,12 @@ function StreamCard({
           {isSender &&
             (confirming ? (
               <>
-                <small className="muted">¿Seguro?</small>
+                <small className="muted confirm">
+                  Al trabajador ≈ {formatAda(cancelOwed, 2)} · vuelve a vos ≈{" "}
+                  {formatAda(d.total - d.withdrawn - cancelOwed + d.deposit, 2)} ADA (incluye{" "}
+                  {formatAda(d.deposit, 0)} de depósito). Se paga lo ganado hasta que confirme la red (máx.{" "}
+                  {TX_TTL_MS / 60_000} min). ¿Seguro?
+                </small>
                 <button className="btn-danger" disabled={disabled} onClick={cancel}>
                   Sí, cancelar
                 </button>
@@ -1454,5 +1693,197 @@ function Governance({
         </p>
       )}
     </section>
+  );
+}
+
+// ------------------------------------------------------------------ history
+
+const KIND_LABEL: Record<HistoryKind, string> = {
+  create: "Depósito",
+  claim: "Cobro",
+  complete: "Completado",
+  cancel: "Cancelado",
+};
+
+function mainAmount(e: HistoryEvent): bigint {
+  return e.kind === "create" ? e.total : e.toRecipient;
+}
+
+function detail(e: HistoryEvent): string {
+  switch (e.kind) {
+    case "create":
+      return `comisión ${formatAda(e.fee, 2)} · depósito ${formatAda(e.deposit, 2)}`;
+    case "claim":
+      return "al trabajador";
+    case "complete":
+      return `al trabajador · depósito ${formatAda(e.deposit, 2)} devuelto`;
+    case "cancel":
+      return `al trabajador · ${formatAda(e.refund, 2)} + depósito ${formatAda(e.deposit, 2)} devueltos`;
+  }
+}
+
+function HistoryPanel({
+  events,
+  error,
+  pkh,
+  nameOf,
+  meta,
+  mineDefault,
+}: {
+  events: HistoryEvent[];
+  error: string | null;
+  pkh: string;
+  nameOf: (a: string) => string;
+  meta: Record<string, StreamMeta>;
+  mineDefault: boolean;
+}) {
+  const [kind, setKind] = useState<HistoryKind | "all">("all");
+  const [mine, setMine] = useState(mineDefault);
+  const [q, setQ] = useState("");
+  const rows = events
+    .filter((e) => kind === "all" || e.kind === kind)
+    .filter(
+      (e) => !mine || paymentKeyHash(e.sender) === pkh || paymentKeyHash(e.recipient) === pkh,
+    )
+    .filter((e) => {
+      if (!q.trim()) return true;
+      const hay = [nameOf(e.sender), nameOf(e.recipient), meta[e.id]?.worker, meta[e.id]?.concept, e.tx, e.id]
+        .join(" ")
+        .toLowerCase();
+      return hay.includes(q.trim().toLowerCase());
+    })
+    .slice()
+    .reverse();
+
+  const exportCsv = () => {
+    const head = ["fecha", "tipo", "stream", "de", "para", "monto_ada", "comision_ada", "deposito_ada", "devuelto_ada", "tx"];
+    const lines = rows.map((e) =>
+      [
+        new Date(e.time).toISOString(),
+        KIND_LABEL[e.kind],
+        e.id,
+        e.sender,
+        e.recipient,
+        formatAda(mainAmount(e), 6).replace(",", "."),
+        formatAda(e.fee, 6).replace(",", "."),
+        formatAda(e.deposit, 6).replace(",", "."),
+        formatAda(e.refund, 6).replace(",", "."),
+        e.tx,
+      ]
+        .map((v) => csvCell(String(v)))
+        .join(","),
+    );
+    download(`caudal-historial-${new Date().toISOString().slice(0, 10)}.csv`, [head.join(","), ...lines].join("\n"));
+  };
+
+  return (
+    <>
+      <div className="panel-head filters">
+        <select value={kind} onChange={(e) => setKind(e.target.value as HistoryKind | "all")}>
+          <option value="all">Todo</option>
+          <option value="create">Depósitos</option>
+          <option value="claim">Cobros</option>
+          <option value="complete">Completados</option>
+          <option value="cancel">Cancelados</option>
+        </select>
+        <label className="check">
+          <input type="checkbox" checked={mine} onChange={(e) => setMine(e.target.checked)} /> solo míos
+        </label>
+        <input placeholder="buscar nombre, stream o tx" value={q} onChange={(e) => setQ(e.target.value)} />
+        <button className="btn-ghost" disabled={rows.length === 0} onClick={exportCsv}>
+          CSV
+        </button>
+      </div>
+      {error && <p className="hint-err small">No pude leer el historial: {error}</p>}
+      <div className="scroll">
+        {rows.length === 0 ? (
+          <p className="muted small">
+            Sin movimientos{mine ? " tuyos" : ""} todavía. El historial se arma leyendo la cadena: incluye todo
+            lo que pasó en el contrato, aunque no tuvieras la página abierta.
+          </p>
+        ) : (
+          <table className="history">
+            <thead>
+              <tr>
+                <th>Fecha</th>
+                <th>Tipo</th>
+                <th>De → Para</th>
+                <th className="num">Monto</th>
+                <th>Detalle</th>
+                <th>Tx</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((e) => (
+                <tr key={`${e.tx}-${e.id}`}>
+                  <td className="muted">{new Date(e.time).toLocaleString()}</td>
+                  <td>
+                    <span className={`pill pill-${e.kind}`}>{KIND_LABEL[e.kind]}</span>
+                  </td>
+                  <td>
+                    {nameOf(e.sender)} → {meta[e.id]?.worker ?? nameOf(e.recipient)}
+                    <small className="muted"> #{e.id.slice(0, 6)}</small>
+                  </td>
+                  <td className="num">{formatAda(mainAmount(e), 2)} ADA</td>
+                  <td className="muted">{detail(e)}</td>
+                  <td>
+                    <code title={e.tx}>{e.tx.slice(0, 8)}…</code>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </div>
+    </>
+  );
+}
+
+// ---------------------------------------------------------------------- log
+
+const LEVEL_LABEL: Record<LogLevel, string> = { event: "cadena", action: "acción", ok: "hecho", error: "error" };
+
+function LogPanel({ entries }: { entries: LogEntry[] }) {
+  const [onlyErrors, setOnlyErrors] = useState(false);
+  const rows = onlyErrors ? entries.filter((e) => e.level === "error") : entries;
+  const exportLog = () =>
+    download(
+      `caudal-log-${new Date().toISOString().slice(0, 10)}.csv`,
+      ["fecha,tipo,detalle,tx", ...entries.map((e) =>
+        [new Date(e.at).toISOString(), LEVEL_LABEL[e.level], e.text, e.tx ?? ""].map(csvCell).join(","),
+      )].join("\n"),
+    );
+  const clear = () => {
+    localStorage.removeItem(LOG_KEY);
+    logListeners.forEach((f) => f([]));
+  };
+  return (
+    <>
+      <div className="panel-head filters">
+        <label className="check">
+          <input type="checkbox" checked={onlyErrors} onChange={(e) => setOnlyErrors(e.target.checked)} /> solo
+          errores
+        </label>
+        <button className="btn-ghost" disabled={entries.length === 0} onClick={exportLog}>
+          Exportar
+        </button>
+        <button className="btn-link" disabled={entries.length === 0} onClick={clear}>
+          Borrar
+        </button>
+      </div>
+      <div className="scroll">
+        {rows.length === 0 && <p className="muted small">Nada registrado{onlyErrors ? ": sin errores" : ""}.</p>}
+        <ul className="applog">
+          {rows.map((e, i) => (
+            <li key={`${e.at}-${i}`} className={`lv-${e.level}`}>
+              <small className="muted">
+                {new Date(e.at).toLocaleTimeString()} · {LEVEL_LABEL[e.level]}
+              </small>
+              <span>{e.text}</span>
+            </li>
+          ))}
+        </ul>
+      </div>
+    </>
   );
 }
