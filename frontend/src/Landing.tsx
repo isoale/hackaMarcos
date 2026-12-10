@@ -327,13 +327,32 @@ export function Landing({
               en el script.
             </Step>
             <Step title="Todo es verificable">
-              Contrato:{" "}
-              <code title={live?.scriptAddress}>
-                {live ? shortAddr(live.scriptAddress) : wait}
-              </code>
-              .
-              {live?.created != null &&
-                ` ${live.created} streams creados en ${NETWORK}.`}
+              {live ? (
+                <>
+                  Contrato:{" "}
+                  <code title={live.scriptAddress}>
+                    {shortAddr(live.scriptAddress)}
+                  </code>
+                  .
+                  {live.created != null &&
+                    ` ${live.created} streams creados en ${NETWORK}.`}
+                </>
+              ) : (
+                <>
+                  El código del contrato, las pruebas y la especificación son
+                  públicos en{" "}
+                  <a
+                    className="link"
+                    href="https://github.com/isoale/hackaMarcos"
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    GitHub
+                  </a>
+                  . La dirección del contrato aparece acá apenas esté publicado
+                  en {NETWORK}.
+                </>
+              )}
             </Step>
           </div>
         </section>
