@@ -46,6 +46,7 @@ import {
   waitForTx,
   waitUntilChain,
 } from "./caudal";
+import { Landing } from "./Landing";
 
 // One-screen protocol dashboard. Every number is read from the chain (the
 // stream UTxOs, their datums and the Settings UTxO); nothing is simulated.
@@ -136,7 +137,19 @@ export function App() {
     }
   }, []);
 
+  // "/" is the public landing page; "#/app" is the dashboard.
+  const [route, setRoute] = useState(location.hash);
+  useEffect(() => {
+    const on = () => {
+      setRoute(location.hash);
+      if (location.hash.startsWith("#/app")) window.scrollTo(0, 0);
+    };
+    window.addEventListener("hashchange", on);
+    return () => window.removeEventListener("hashchange", on);
+  }, []);
+
   if (!deployment || !provider) return <Setup missingProvider={!provider} />;
+  if (!route.startsWith("#/app")) return <Landing provider={provider} deployment={deployment} />;
   return (
     <ErrorBoundary>
       <Dashboard provider={provider} />
@@ -201,11 +214,11 @@ function Setup({ missingProvider }: { missingProvider: boolean }) {
 
 function Brand() {
   return (
-    <div className="brand">
+    <a className="brand" href="#top" title="Volver a la portada">
       <span className="dot" />
       <b>Caudal</b>
       <span className="muted">El sueldo se suelta segundo a segundo</span>
-    </div>
+    </a>
   );
 }
 
