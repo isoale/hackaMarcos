@@ -78,7 +78,13 @@ const DAY_MS = 86_400_000;
 const REFRESH_MS = 5_000;
 const ADA = 1_000_000n;
 
-type EventKind = "deposit" | "claim" | "close" | "gov" | "mine" | "info";
+type EventKind = "deposit" | "claim" | "done" | "close" | "gov" | "mine" | "info";
+
+/**
+ * Streams this tab just closed itself (final claim or cancel): the chain diff
+ * then sees them vanish, but your own action already announced it.
+ */
+const closedByMe = new Set<string>();
 type FeedItem = {
   id: number;
   kind: EventKind;
@@ -90,7 +96,8 @@ type FeedItem = {
 const KIND_ICON: Record<EventKind, string> = {
   deposit: "↓",
   claim: "↑",
-  close: "✕",
+  done: "✓",
+  close: "⏹",
   gov: "⚙",
   mine: "✓",
   info: "•",
@@ -685,10 +692,11 @@ function Dashboard({
           }
         }
         for (const [id, s] of prev) {
-          if (!current.has(id)) {
+          if (!current.has(id) && !closedByMe.has(id)) {
+            const completed = Date.now() >= s.datum.end;
             note(
-              "close",
-              Date.now() >= s.datum.end
+              completed ? "done" : "close",
+              completed
                 ? `Stream completado: ${name(s.datum.recipient)} recibió los ${formatAda(s.datum.total, 2)} ADA y el depósito volvió a ${name(s.datum.sender)}`
                 : `Stream cancelado: ${name(s.datum.sender)} cerró el pago a ${name(s.datum.recipient)}; lo ganado fue al trabajador`,
             );
@@ -944,6 +952,7 @@ function Dashboard({
       for (const [i, st] of claimable.entries()) {
         step(`stream ${i + 1} de ${claimable.length}: armando y firmando`);
         const { built, amount } = await session.caudal.claim(st);
+        if (amount + st.datum.withdrawn === st.datum.total) closedByMe.add(st.id);
         const tx = await signAndSubmit(built);
         step(`stream ${i + 1} de ${claimable.length}: esperando confirmación`);
         await waitForTx(session.provider, tx);
@@ -960,6 +969,22 @@ function Dashboard({
           `Total cobrado: ${formatAda(total, 2)} ADA de ${claimable.length} streams`,
         );
     });
+
+  // Closed streams (completed or cancelled) for this role, newest first.
+  const finished = history
+    .filter((e) => e.kind === "complete" || e.kind === "cancel")
+    .filter((e) =>
+      view === "worker"
+        ? paymentKeyHash(e.recipient) === pkh
+        : view === "employer"
+          ? paymentKeyHash(e.sender) === pkh
+          : true,
+    )
+    .slice()
+    .reverse();
+  const created = new Map(
+    history.filter((e) => e.kind === "create").map((e) => [e.id, e]),
+  );
 
   const streamsTitle =
     view === "worker"
@@ -1311,7 +1336,15 @@ function Dashboard({
                 </h3>
               </div>
               <div className="scroll grid-streams">
-                {visible.length === 0 && (
+                {visible.length === 0 && finished.length > 0 && (
+                  <div className="empty">
+                    <p>No tenés streams activos ahora.</p>
+                    <p className="muted small">
+                      Abajo están los que ya terminaron.
+                    </p>
+                  </div>
+                )}
+                {visible.length === 0 && finished.length === 0 && (
                   <div className="empty">
                     {view === "worker" ? (
                       <>
@@ -1361,6 +1394,43 @@ function Dashboard({
                       note={note}
                     />
                   ))}
+                {finished.length > 0 && (
+                  <div className="finished">
+                    <h4>Finalizados ({finished.length})</h4>
+                    {finished.map((e) => {
+                      const c = created.get(e.id);
+                      const m = meta[e.id];
+                      return (
+                        <div key={e.tx} className="finished-row">
+                          <span
+                            className={`pill ${e.kind === "complete" ? "pill-activo" : "pill-programado"}`}
+                          >
+                            {e.kind === "complete" ? "✓ completado" : "⏹ cancelado"}
+                          </span>
+                          <span className="finished-who">
+                            <b>
+                              {view === "worker"
+                                ? (m?.company ?? nameOf(e.sender))
+                                : (m?.worker ?? nameOf(e.recipient))}
+                            </b>
+                            {m?.concept && (
+                              <span className="muted"> · {m.concept}</span>
+                            )}
+                          </span>
+                          <span className="muted small">
+                            {c ? `${formatAda(c.total, 2)} ADA` : ""}
+                            {e.kind === "cancel" && view !== "worker" && e.refund > 0n
+                              ? ` · volvieron ${formatAda(e.refund, 2)}`
+                              : ""}
+                          </span>
+                          <span className="muted small">
+                            {new Date(e.time).toLocaleString()}
+                          </span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
             </>
           )}
@@ -1876,6 +1946,7 @@ function StreamCard({
     run("Cobrando", async (step) => {
       step("armando la transacción");
       const { built, amount } = await session.caudal.claim(stream);
+      if (amount + d.withdrawn === d.total) closedByMe.add(stream.id);
       step("firmando");
       const tx = await signAndSubmit(built);
       step("esperando confirmación en la cadena");
@@ -1883,7 +1954,7 @@ function StreamCard({
       note(
         "mine",
         amount + d.withdrawn === d.total
-          ? `Cobraste los últimos ${formatAda(amount, 2)} ADA: stream completado y cerrado`
+          ? `Cobraste los últimos ${formatAda(amount, 2)} ADA: stream completado y cerrado. El depósito volvió a ${nameOf(d.sender)}`
           : `Cobraste ${formatAda(amount, 2)} ADA de ${nameOf(d.sender)}`,
         tx,
       );
@@ -1894,6 +1965,7 @@ function StreamCard({
       setConfirming(false);
       step("armando la transacción");
       const { built, toRecipient } = await session.caudal.cancel(stream);
+      closedByMe.add(stream.id);
       step("firmando");
       const tx = await signAndSubmit(built);
       step("esperando confirmación en la cadena");
