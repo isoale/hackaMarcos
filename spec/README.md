@@ -21,5 +21,5 @@ against: if the code and the spec disagree, one of them is wrong.
 
 ## Documents
 
-- [`giftcard.md`](giftcard.md): the gift-card example protocol shipped with the
-  generated project. Replace it with your own protocol's spec.
+- [`caudal.md`](caudal.md): Caudal, streaming payroll (stream validator,
+  Settings with pause and fee, invariants I1–I12).
