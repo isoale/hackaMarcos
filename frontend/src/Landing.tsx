@@ -129,7 +129,7 @@ export function Landing({
     b.datum.total > a.datum.total ? 1 : -1,
   )[0];
   const fee = live
-    ? `${(live.feeBps / 100).toFixed(2).replace(".", ",")} %`
+    ? `${(live.feeBps / 100).toLocaleString("es-AR", { maximumFractionDigits: 2 })} % (mín. 1 ADA)`
     : wait;
 
   return (
@@ -189,7 +189,9 @@ export function Landing({
                   <b>Ningún stream fluyendo ahora</b>
                   <span className="chip">
                     {live
-                      ? "en vivo"
+                      ? SIM
+                        ? "simulado"
+                        : "en vivo"
                       : offline
                         ? "próximamente"
                         : "conectando…"}
@@ -197,7 +199,10 @@ export function Landing({
                 </div>
                 <p className="muted">
                   Cuando una empresa abra un stream en {NET_NAME}, acá vas a ver
-                  su saldo subir segundo a segundo, leído directo de la cadena.
+                  su saldo subir segundo a segundo
+                  {SIM
+                    ? " (en la demo, simulado)."
+                    : ", leído directo de la cadena."}
                 </p>
                 <a href="#/app" className="btn-primary">
                   Abrir el primero
@@ -273,7 +278,10 @@ export function Landing({
             Cambio de gobernanza anunciado: pausa=
             {live.pending.paused ? "sí" : "no"}, comisión=
             {live.pending.feeBps} bps. No puede aplicarse antes de{" "}
-            {new Date(live.pending.applyAfter).toLocaleString()}.
+            {new Date(live.pending.applyAfter).toLocaleString("es-AR", {
+              hour12: false,
+            })}
+            .
           </p>
         )}
 
@@ -336,7 +344,7 @@ export function Landing({
               en el script.
             </Step>
             <Step title="Todo es verificable">
-              {live ? (
+              {live && !SIM ? (
                 <>
                   Contrato:{" "}
                   <code title={live.scriptAddress}>
@@ -359,7 +367,7 @@ export function Landing({
                     GitHub
                   </a>
                   . La dirección del contrato aparece acá apenas esté publicado
-                  en {NET_NAME}.
+                  en {SIM ? "Cardano Preprod" : NET_NAME}.
                 </>
               )}
             </Step>
@@ -429,8 +437,9 @@ export function Landing({
         <section className="lsection lcta">
           <h2>Conectá la wallet y abrí el primero</h2>
           <p className="muted">
-            Streams reales, firmados por tu wallet. La empresa puede cancelar
-            cuando quiera y el trabajador cobra cuando quiere.
+            {SIM
+              ? "Probalo en la demo simulada: sin blockchain ni firmas reales. Cuando el contrato esté en preprod, los streams van a ser reales y firmados por tu wallet."
+              : "Streams reales, firmados por tu wallet. La empresa puede cancelar cuando quiera y el trabajador cobra cuando quiere."}
           </p>
           <div className="row">
             <a href="#/app" className="btn-primary big">
@@ -477,7 +486,7 @@ function FeaturedStream({ stream, now }: { stream: Stream; now: number }) {
     <div>
       <div className="lcard-head">
         <div>
-          <b>Stream en vivo</b>
+          <b>{SIM ? "Stream de ejemplo" : "Stream en vivo"}</b>
           <div className="small muted">
             #{stream.id.slice(0, 6)} · empleador {shortAddr(d.sender)}
           </div>

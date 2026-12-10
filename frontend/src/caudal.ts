@@ -184,9 +184,10 @@ export function ensureDemoMnemonic(role: DemoRole): string[] {
   if (NETWORK !== "devnet")
     throw new Error("Las billeteras demo solo existen en el devnet local.");
   const deployment = loadDeployment();
-  if (!SIM && deployment && role !== "admin") {
-    // Fixed seed: the same wallets survive a redeploy or a devnet reset.
-    const seed = `caudal-devnet-demo:${role}`;
+  if (SIM || (deployment && role !== "admin")) {
+    // Fixed seed: the same wallets survive a redeploy, a devnet reset or a
+    // reload of the simulated demo. Derived here, never stored.
+    const seed = SIM ? `caudal-sim-demo:${role}` : `caudal-devnet-demo:${role}`;
     const entropy = bytesToHex(sha256(new TextEncoder().encode(seed)));
     const words = entropyToMnemonic(entropy).split(" ");
     setDemoMnemonic(role, words);
@@ -198,6 +199,37 @@ export function ensureDemoMnemonic(role: DemoRole): string[] {
   const words = Array.isArray(brewed) ? brewed : String(brewed).split(" ");
   setDemoMnemonic(role, words);
   return words;
+}
+
+/**
+ * Local devnet only: the admin key comes from the Vite dev server, which reads
+ * off-chain/.env.local (see vite.config.ts). It is never typed into the page.
+ */
+export async function loadDevAdmin(): Promise<string[] | null> {
+  if (SIM || !import.meta.env.DEV) return null;
+  try {
+    const res = await fetch("/__caudal/devnet-admin");
+    if (!res.ok) return null;
+    const { words } = (await res.json()) as { words?: string[] };
+    if (!words || words.length < 12) return null;
+    setDemoMnemonic("admin", words);
+    return words;
+  } catch {
+    return null;
+  }
+}
+
+/** Number in Argentine format (1.234,56). */
+export function num(n: number, decimals = 2): string {
+  return n.toLocaleString("es-AR", {
+    minimumFractionDigits: decimals,
+    maximumFractionDigits: decimals,
+  });
+}
+
+/** A fee in basis points as a percentage, es-AR ("0,3 %"). */
+export function pct(bps: number): string {
+  return `${(bps / 100).toLocaleString("es-AR", { maximumFractionDigits: 2 })} %`;
 }
 
 export async function demoWallet(

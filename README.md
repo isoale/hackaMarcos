@@ -151,6 +151,14 @@ cuentas nuevas y apaga su API de preprod el 30-dic-2026). Opcionalmente,
 funcionando si los tenés. La web publicada (Vercel, `Root Directory = frontend`)
 usa preprod por defecto; con billeteras CIP-30: Lace, Eternl…
 
+Mientras no exista `deployments/preprod.json`, la web publicada corre en
+**modo DEMO simulado**: la misma app sobre un registro en memoria del
+navegador (sin blockchain ni firmas reales; el contrato igual se evalúa
+localmente). Se guarda en `localStorage` (solo UTxOs e historial, nunca
+claves) y tiene un botón «Reiniciar demo». `VITE_DEMO=1` lo fuerza en local.
+En el devnet local, la clave del admin la entrega el servidor de desarrollo de
+Vite desde `off-chain/.env.local` (solo loopback): nunca se pega en la página.
+
 | Preprod | Valor |
 | --- | --- |
 | Stream script / policy id | _pendiente de deploy_ |

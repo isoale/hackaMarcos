@@ -44,6 +44,9 @@ import {
   NET_LABEL,
   NETWORK,
   SIM,
+  pct,
+  num,
+  loadDevAdmin,
   demoSampleTx,
   openSession,
   paymentKeyHash,
@@ -58,6 +61,8 @@ import {
   waitForTx,
   waitUntilChain,
 } from "./caudal";
+import { resetDemo } from "./demo";
+import { createReviewGate } from "./review";
 import { Landing } from "./Landing";
 
 // One-screen protocol dashboard. Every number is read from the chain (the
@@ -237,7 +242,9 @@ const DEMO_CARD: Record<
   },
   admin: {
     title: "Admin demo",
-    text: "Pegás la clave de off-chain/.env.local (queda solo en memoria).",
+    text: SIM
+      ? "Gobierna el protocolo de la demo: pausa y comisión."
+      : "Usa la clave del admin del devnet local, que lee el servidor de desarrollo. Nunca se pega en la página.",
     icon: "🛡️",
   },
 };
@@ -324,7 +331,9 @@ function Enter({ onEnter }: { onEnter: (a: Access) => void }) {
             <section className="panel enter-panel enter-demo">
               <h3>
                 🧪 Billeteras demo{" "}
-                <span className="chip chip-warn">solo devnet</span>
+                <span className="chip chip-warn">
+                  {SIM ? "simulado" : "solo devnet"}
+                </span>
               </h3>
               <p className="muted small">
                 Para probar sin instalar nada. Sus claves son públicas: nunca
@@ -403,14 +412,14 @@ type ReviewReq = {
   confirm: string;
   danger?: boolean;
 };
-let openReview:
-  ((r: ReviewReq & { resolve: (ok: boolean) => void }) => void) | null = null;
+const reviewGate = createReviewGate<ReviewReq>();
 
-/** Ask the user to review a built transaction. Resolves true to sign. */
+/**
+ * Ask the user to review a built transaction. Resolves true to sign; with no
+ * review modal mounted it cancels (false), never skips the review.
+ */
 function reviewTx(r: ReviewReq): Promise<boolean> {
-  return new Promise((resolve) =>
-    openReview ? openReview({ ...r, resolve }) : resolve(true),
-  );
+  return reviewGate.review(r);
 }
 
 function feeOf(built: unknown): bigint {
@@ -479,7 +488,8 @@ function ReviewModal({
 }
 
 const fullAddr = (a: string) => <code className="addr">{a}</code>;
-const when = (ms: number) => new Date(ms).toLocaleString();
+const when = (ms: number) =>
+  new Date(ms).toLocaleString("es-AR", { hour12: false });
 
 /** A render bug shows a way out instead of a blank page. */
 export class ErrorBoundary extends Component<
@@ -664,12 +674,7 @@ function Dashboard({
   const [review, setReview] = useState<
     (ReviewReq & { resolve: (ok: boolean) => void }) | null
   >(null);
-  useEffect(() => {
-    openReview = setReview;
-    return () => {
-      openReview = null;
-    };
-  }, []);
+  useEffect(() => reviewGate.register(setReview), []);
   const [lastSync, setLastSync] = useState<number | null>(null);
   const [browserAlerts, setBrowserAlerts] = useState(
     () =>
@@ -807,7 +812,10 @@ function Dashboard({
     async (r: DemoRole) => {
       setError(null);
       const words =
-        r === "admin" ? demoMnemonic("admin") : ensureDemoMnemonic(r);
+        r === "admin"
+          ? (demoMnemonic("admin") ??
+            (SIM ? ensureDemoMnemonic("admin") : await loadDevAdmin()))
+          : ensureDemoMnemonic(r);
       if (!words) {
         setSession(null);
         return;
@@ -899,7 +907,7 @@ function Dashboard({
         if (!pc.pending && cfg.pending)
           note(
             "gov",
-            `Cambio anunciado: pausa=${cfg.pending.paused}, fee=${cfg.pending.feeBps} bps, aplicable desde ${new Date(cfg.pending.applyAfter).toLocaleString()}`,
+            `Cambio anunciado: pausa=${cfg.pending.paused}, fee=${cfg.pending.feeBps} bps, aplicable desde ${new Date(cfg.pending.applyAfter).toLocaleString("es-AR", { hour12: false })}`,
           );
       }
       prevConfig.current = cfg;
@@ -1369,7 +1377,7 @@ function Dashboard({
                     : ""}
                 </span>
                 <span className="muted small">
-                  {new Date(e.time).toLocaleString()}
+                  {new Date(e.time).toLocaleString("es-AR", { hour12: false })}
                 </span>
               </div>
             );
@@ -1399,12 +1407,9 @@ function Dashboard({
           <div className="card-body">
             <p className="muted">
               {demo && role === "admin"
-                ? "Pegá el MNEMONIC de off-chain/.env.local para actuar como admin (queda solo en memoria). Mientras tanto ves todo en modo lectura."
+                ? "No pude leer la clave del admin del devnet. Abrí la app con «npm run dev» (el servidor de desarrollo la lee de off-chain/.env.local) y con el devnet levantado. Mientras tanto ves todo en modo lectura."
                 : "Esperando que apruebes la conexión en tu wallet…"}
             </p>
-            {demo && role === "admin" && (
-              <AdminImport onDone={() => connectDemo("admin")} />
-            )}
           </div>
         </section>
       )}
@@ -1445,7 +1450,7 @@ function Dashboard({
             <small className="muted">
               {m.mineCount === 0
                 ? "Todavía nadie te paga con esta billetera."
-                : `Te llegan ${((m.minePerMs * 3_600_000) / 1e6).toFixed(4)} ADA/h de ${m.mineCount} pagos`}
+                : `Te llegan ${num((m.minePerMs * 3_600_000) / 1e6, 4)} ADA/h de ${m.mineCount} pagos`}
             </small>
             <dl className="feebox">
               <div>
@@ -1617,21 +1622,50 @@ function Dashboard({
               </>
             )}
           </span>
-          {config && (
+          {config && !SIM && (
             <span className={`chip ${config.paused ? "chip-danger" : ""}`}>
               {config.paused ? "Protocolo en pausa" : "Protocolo activo"}
             </span>
           )}
-          <span className="chip" title="Se consulta la cadena cada 5 segundos">
+          {config && SIM && config.paused && (
+            <span className="chip chip-danger">Demo en pausa</span>
+          )}
+          <span
+            className="chip"
+            title={
+              SIM
+                ? "Se lee del registro simulado de tu navegador cada 5 segundos"
+                : "Se consulta la cadena cada 5 segundos"
+            }
+          >
             <span
               className={`dot ${syncedAgo !== null && syncedAgo < 12 ? "dot-live" : "dot-warn"}`}
             />
             {syncedAgo === null
               ? "conectando…"
-              : `en vivo · hace ${syncedAgo} s`}
+              : SIM
+                ? `simulación · hace ${syncedAgo} s`
+                : `en vivo · hace ${syncedAgo} s`}
           </span>
           <div className="top-right">
-            <span className="built-on">Construido en Cardano</span>
+            {SIM ? (
+              <button
+                className="btn-ghost small"
+                onClick={() => {
+                  if (
+                    confirm(
+                      "¿Reiniciar la demo? Se borran los pagos simulados.",
+                    )
+                  )
+                    resetDemo();
+                }}
+                title="Vuelve la demo a cero"
+              >
+                Reiniciar demo
+              </button>
+            ) : (
+              <span className="built-on">Construido en Cardano</span>
+            )}
             <button
               className={`btn-icon ${browserAlerts ? "on" : ""}`}
               onClick={toggleBrowserAlerts}
@@ -1724,7 +1758,7 @@ function Dashboard({
                     <Stat
                       icon="play"
                       label="Te llega"
-                      value={`${((m.minePerMs * 3_600_000) / 1e6).toFixed(2)} ADA/h`}
+                      value={`${num((m.minePerMs * 3_600_000) / 1e6, 2)} ADA/h`}
                     />
                   </>
                 ) : view === "employer" ? (
@@ -1762,7 +1796,7 @@ function Dashboard({
                       icon="coins"
                       accent
                       label="Fluyendo ahora"
-                      value={`${((m.perMs * 3_600_000) / 1e6).toFixed(2)} ADA/h`}
+                      value={`${num((m.perMs * 3_600_000) / 1e6, 2)} ADA/h`}
                     />
                     <Stat
                       icon="arrow"
@@ -1901,7 +1935,9 @@ function Dashboard({
                         <div>
                           <span>{l.text}</span>
                           <small className="muted">
-                            {new Date(l.at).toLocaleTimeString()}
+                            {new Date(l.at).toLocaleTimeString("es-AR", {
+                              hour12: false,
+                            })}
                             {l.tx && (
                               <>
                                 {" "}
@@ -1988,7 +2024,7 @@ function Dashboard({
                     <div>
                       <dt>Comisión al crear</dt>
                       <dd>
-                        {config ? `${config.feeBps / 100} % (mín. 1 ADA)` : "…"}
+                        {config ? `${pct(config.feeBps)} (mín. 1 ADA)` : "…"}
                       </dd>
                     </div>
                     <div>
@@ -2342,29 +2378,6 @@ function People({
   );
 }
 
-function AdminImport({ onDone }: { onDone: () => void }) {
-  const [words, setWords] = useState("");
-  return (
-    <div className="stack">
-      <textarea
-        placeholder="24 palabras del MNEMONIC del admin (solo devnet)"
-        value={words}
-        onChange={(e) => setWords(e.target.value)}
-      />
-      <button
-        className="btn-primary"
-        disabled={words.trim().split(/\s+/).length < 12}
-        onClick={() => {
-          setDemoMnemonic("admin", words.trim().split(/\s+/));
-          onDone();
-        }}
-      >
-        Usar como admin
-      </button>
-    </div>
-  );
-}
-
 const UNITS = { min: 60_000, h: 3_600_000, d: DAY_MS } as const;
 type Unit = keyof typeof UNITS;
 
@@ -2481,9 +2494,9 @@ function CreateStream({
           ["Monto que fluye", `${formatAda(total, 2)} ADA`],
           ["Empieza", when(start)],
           ["Termina", when(start + durationMs)],
-          ["Ritmo", `${perHour.toFixed(4)} ADA por hora`],
+          ["Ritmo", `${num(perHour, 4)} ADA por hora`],
           [
-            `Comisión del protocolo (${config.feeBps / 100} %)`,
+            `Comisión del protocolo (${pct(config.feeBps)}, mín. 1 ADA)`,
             `${formatAda(fee, 2)} ADA`,
           ],
           [
@@ -2653,11 +2666,12 @@ function CreateStream({
             <dt>
               <Icon name="play" size={16} /> Ritmo
             </dt>
-            <dd>{perHour.toFixed(4)} ADA/h</dd>
+            <dd>{num(perHour, 4)} ADA/h</dd>
           </div>
           <div>
             <dt>
-              <Icon name="info" size={16} /> Comisión ({config.feeBps / 100} %)
+              <Icon name="info" size={16} /> Comisión ({pct(config.feeBps)},
+              mín. 1 ADA)
             </dt>
             <dd>{formatAda(fee, 2)} ADA</dd>
           </div>
@@ -2849,7 +2863,7 @@ function StreamCard({
   const pivot = now < d.start ? d.start : d.end;
   const pivotDate = new Date(pivot);
   const sameDay = pivotDate.toDateString() === new Date(now).toDateString();
-  const day = pivotDate.toLocaleDateString(undefined, {
+  const day = pivotDate.toLocaleDateString("es-AR", {
     day: "numeric",
     month: "short",
   });
@@ -2862,7 +2876,8 @@ function StreamCard({
       : sameDay
         ? "Finaliza hoy"
         : `Finaliza el ${day}`;
-  const endTime = pivotDate.toLocaleTimeString(undefined, {
+  const endTime = pivotDate.toLocaleTimeString("es-AR", {
+    hour12: false,
     hour: "2-digit",
     minute: "2-digit",
   });
@@ -2972,7 +2987,7 @@ function StreamCard({
         <dl className="feebox pay-details">
           <div>
             <dt>Ritmo</dt>
-            <dd>{perHour.toFixed(4)} ADA/h</dd>
+            <dd>{num(perHour, 4)} ADA/h</dd>
           </div>
           <div>
             <dt>Empieza / termina</dt>
@@ -3090,11 +3105,13 @@ function Governance({
         // A real time-lock (e.g. 24 h): announce now, apply later.
         note(
           "mine",
-          `Cambio anunciado (pausa=${target.paused}, fee=${target.feeBps} bps). Se puede aplicar desde ${new Date(applyAfter).toLocaleString()}`,
+          `Cambio anunciado (pausa=${target.paused}, fee=${target.feeBps} bps). Se puede aplicar desde ${new Date(applyAfter).toLocaleString("es-AR", { hour12: false })}`,
         );
         return;
       }
-      step(`time-lock hasta las ${new Date(applyAfter).toLocaleTimeString()}`);
+      step(
+        `time-lock hasta las ${new Date(applyAfter).toLocaleTimeString("es-AR", { hour12: false })}`,
+      );
       await waitUntilChain(session.provider, applyAfter);
       step("aplicando");
       const apply = await session.settings.apply();
@@ -3123,7 +3140,10 @@ function Governance({
         <div className="hint-warn small">
           Cambio anunciado: pausa={config.pending.paused ? "sí" : "no"}, fee=
           {config.pending.feeBps} bps. Aplicable desde{" "}
-          {new Date(config.pending.applyAfter).toLocaleString()}.
+          {new Date(config.pending.applyAfter).toLocaleString("es-AR", {
+            hour12: false,
+          })}
+          .
           {isAdmin && Date.now() >= config.pending.applyAfter && (
             <button
               className="btn-link"
@@ -3371,7 +3391,11 @@ function HistoryPanel({
             <tbody>
               {rows.map((e) => (
                 <tr key={`${e.tx}-${e.id}`}>
-                  <td className="muted">{new Date(e.time).toLocaleString()}</td>
+                  <td className="muted">
+                    {new Date(e.time).toLocaleString("es-AR", {
+                      hour12: false,
+                    })}
+                  </td>
                   <td>
                     <span className={`pill pill-${e.kind}`}>
                       {KIND_LABEL[e.kind]}
@@ -3468,7 +3492,8 @@ function LogPanel({ entries }: { entries: LogEntry[] }) {
           {rows.map((e, i) => (
             <li key={`${e.at}-${i}`} className={`lv-${e.level}`}>
               <small className="muted">
-                {new Date(e.at).toLocaleTimeString()} · {LEVEL_LABEL[e.level]}
+                {new Date(e.at).toLocaleTimeString("es-AR", { hour12: false })}{" "}
+                · {LEVEL_LABEL[e.level]}
               </small>
               <span>{e.text}</span>
             </li>

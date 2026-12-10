@@ -10,7 +10,8 @@
     "dev": "vite",
     "prebuild": "npm run --silent blueprint",
     "build": "tsc --noEmit && vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "test": "node --test src/*.test.ts"
   },
   "dependencies": {
     "@contracts-library/meshjs": "0.2.0",

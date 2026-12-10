@@ -55,6 +55,22 @@ const randomHash = () =>
 export class DemoChain {
   private readonly utxos = new Map<string, UTxO>();
   private readonly txs: TxRecord[] = [];
+  /** Called after every change (the demo saves itself). */
+  onChange: () => void = () => {};
+
+  toJSON() {
+    return { utxos: [...this.utxos.entries()], txs: this.txs };
+  }
+
+  static fromJSON(data: {
+    utxos: [string, UTxO][];
+    txs: TxRecord[];
+  }): DemoChain {
+    const chain = new DemoChain();
+    for (const [k, u] of data.utxos) chain.utxos.set(k, u);
+    chain.txs.push(...data.txs);
+    return chain;
+  }
 
   private nowSec() {
     return Math.floor(Date.now() / 1000);
@@ -152,6 +168,7 @@ export class DemoChain {
       inputs: spent.map(toIo),
       outputs: created.map(toIo),
     });
+    this.onChange();
     return hash;
   }
 
@@ -170,6 +187,7 @@ export class DemoChain {
         ],
       },
     });
+    this.onChange();
   }
 }
 
@@ -200,10 +218,51 @@ const submit = async (built: Signable) => {
 /** The tx of the sample stream opened at boot (the tour ignores it). */
 export let sampleTx = "";
 
+// The demo survives a reload: the ledger (UTxOs and history, never keys) is
+// kept in localStorage. The demo keys are derived from fixed public seeds.
+const STORE = "caudal.sim.v1";
+
+type Saved = {
+  chain: ReturnType<DemoChain["toJSON"]>;
+  deployment: CaudalDeployment;
+  sampleTx: string;
+};
+
+function save(chain: DemoChain, deployment: CaudalDeployment) {
+  try {
+    const data: Saved = { chain: chain.toJSON(), deployment, sampleTx };
+    localStorage.setItem(STORE, JSON.stringify(data));
+  } catch {
+    // storage full or unavailable: the demo just won't survive a reload
+  }
+}
+
+/** Forget the saved demo and start over. */
+export function resetDemo() {
+  try {
+    localStorage.removeItem(STORE);
+  } catch {
+    // nothing saved
+  }
+  location.reload();
+}
+
 export async function bootDemo(deps: {
   words: (role: "employer" | "worker" | "admin") => string[];
   network: (chain: DemoChain) => Promise<NetworkInput>;
 }): Promise<{ chain: DemoChain; deployment: CaudalDeployment }> {
+  try {
+    const raw = localStorage.getItem(STORE);
+    if (raw) {
+      const saved = JSON.parse(raw) as Saved;
+      const chain = DemoChain.fromJSON(saved.chain);
+      sampleTx = saved.sampleTx;
+      chain.onChange = () => save(chain, saved.deployment);
+      return { chain, deployment: saved.deployment };
+    }
+  } catch {
+    // a broken save: start a fresh demo
+  }
   const chain = new DemoChain();
   const admin = await walletOf(chain, deps.words("admin"));
   const adminAddr = await admin.getChangeAddress();
@@ -251,5 +310,7 @@ export async function bootDemo(deps: {
     // The demo still works without the sample stream.
     console.warn("Demo: no pude abrir el stream de ejemplo", e);
   }
+  chain.onChange = () => save(chain, deployment);
+  save(chain, deployment);
   return { chain, deployment };
 }
