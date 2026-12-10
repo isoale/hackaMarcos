@@ -707,3 +707,28 @@ code.addr { word-break: break-all; font-size: 11px; color: var(--text); }
 }
 .light .lead { color: #2b3b48; }
 .light .enter-role:hover { border-color: #9fd6cc; }
+
+/* ------------------------------------------------------------- light landing
+   The landing uses the same light teal theme as the app. */
+.landing.light, .enter-wrap.light {
+  background:
+    radial-gradient(1000px 520px at 88% -8%, rgba(95, 196, 179, 0.22), transparent 60%),
+    radial-gradient(800px 520px at -8% 35%, rgba(186, 230, 253, 0.35), transparent 60%),
+    linear-gradient(180deg, #f7fbfa 0%, #f1f7f5 100%);
+  background-attachment: fixed;
+}
+.light .lnav { background: rgba(255, 255, 255, 0.9); border-color: var(--line); box-shadow: 0 6px 24px -12px rgba(13, 27, 42, 0.18); }
+.light .lnav a:not(.btn-primary) { color: #2b3b48; }
+.light .lnav a:hover { color: var(--text); }
+.light .lnav .lnav-brand { color: var(--text); }
+.light .lhero h1 { background: none; -webkit-text-fill-color: currentColor; color: var(--text); }
+.light .lhero h1 em, .light .lhero h1 .accent, .light .lhero h1 span { color: #0f766e; -webkit-text-fill-color: #0f766e; }
+.light .lcard, .light .lstep, .light .lstat { background: #fff; }
+.light .lcard { border-color: var(--line); box-shadow: 0 24px 60px -30px rgba(15, 110, 92, 0.35); }
+.light .lcard-row { background: var(--panel-2); }
+.light .lstats { background: var(--line); border-color: var(--line); }
+.light .lstep-n { color: #0f766e; }
+.light .lbig { color: #0f6e5c; }
+.light .lpending { background: #fffaf0; border: 1px solid #f1d3a1; color: #7a4504; border-radius: 12px; padding: 10px 14px; }
+.light .landing-foot, .light footer { color: var(--muted); }
+.light details, .light .faq { background: #fff; border-color: var(--line); }

@@ -130,7 +130,7 @@ export function Landing({
     : wait;
 
   return (
-    <div className="landing">
+    <div className="landing light">
       <a className="skip" href="#main">
         Saltar al contenido
       </a>
