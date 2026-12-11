@@ -822,3 +822,16 @@ code.addr { word-break: break-all; font-size: 11px; color: var(--text); }
 .ep-demo b { font-size: 17px; }
 .ep-demo .ep-big { min-width: 220px; }
 @media (max-width: 560px) { .ep-pair { grid-template-columns: 1fr; } }
+
+.usermenu-edit { display: flex; flex-direction: column; gap: 8px; padding: 8px 10px 10px; }
+.usermenu-edit label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; font-weight: 600; }
+.usermenu-edit input { padding: 8px 10px; border-radius: 8px; border: 1px solid #d9e6e2; font-size: 14px; }
+.usermenu-edit p { margin: 0; }
+.swatches { display: flex; gap: 6px; }
+.swatches button { width: 24px; height: 24px; border-radius: 50%; border: 2px solid #fff; box-shadow: 0 0 0 1px #d9e6e2; cursor: pointer; padding: 0; }
+.swatches button.on { box-shadow: 0 0 0 2px #0d1b2a; }
+
+.ep-wallet { justify-content: flex-start; }
+.ep-wallet .ep-found, .ep-wallet .ep-missing { margin-left: auto; font-size: 12.5px; font-weight: 600; padding: 3px 10px; border-radius: 999px; }
+.ep-wallet .ep-found { background: rgba(255, 255, 255, 0.2); color: #fff; }
+.ep-wallet .ep-missing { background: var(--panel-2); color: var(--muted); }

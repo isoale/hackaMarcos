@@ -457,6 +457,40 @@ export function friendlyError(e: unknown): string {
   return raw.length > 260 ? `${raw.slice(0, 260)}…` : raw;
 }
 
+// ------------------------------------------------------------ profile
+/** How a wallet shows itself in this browser only: never on chain. */
+export type Profile = { name?: string; color?: string };
+const PROFILE_KEY = "caudal.profile.v1";
+
+export function loadProfile(address: string | undefined): Profile {
+  if (!address) return {};
+  try {
+    const all = JSON.parse(localStorage.getItem(PROFILE_KEY) ?? "{}") as Record<
+      string,
+      Profile
+    >;
+    return all[address] ?? {};
+  } catch {
+    return {};
+  }
+}
+
+export function saveProfile(address: string, profile: Profile): Profile {
+  let all: Record<string, Profile> = {};
+  try {
+    all = JSON.parse(localStorage.getItem(PROFILE_KEY) ?? "{}");
+  } catch {
+    /* start over */
+  }
+  const clean: Profile = {
+    name: profile.name?.trim().slice(0, 40) || undefined,
+    color: profile.color || undefined,
+  };
+  all[address] = clean;
+  localStorage.setItem(PROFILE_KEY, JSON.stringify(all));
+  return clean;
+}
+
 export function paymentKeyHash(address: string): string {
   try {
     return deserializeAddress(address).pubKeyHash;

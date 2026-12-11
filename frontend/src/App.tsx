@@ -44,6 +44,9 @@ import {
   NET_LABEL,
   NETWORK,
   SIM,
+  type Profile,
+  saveProfile,
+  loadProfile,
   FAUCET_URL,
   DEMO_ON_DEMAND,
   pct,
@@ -1236,12 +1239,20 @@ function Dashboard({
     ? Math.max(0, Math.round((now - lastSync) / 1000))
     : null;
 
-  const hello =
+  const [profile, setProfile] = useState<Profile>(() =>
+    loadProfile(session?.address),
+  );
+  useEffect(
+    () => setProfile(loadProfile(session?.address)),
+    [session?.address],
+  );
+  const roleName =
     view === "employer"
       ? "Empresa"
       : view === "worker"
         ? "Trabajador"
         : "Admin";
+  const hello = profile.name || roleName;
   const helloSub =
     view === "employer"
       ? "Administrá los pagos que fluyen en tiempo real."
@@ -1695,8 +1706,16 @@ function Dashboard({
               </div>
             )}
             <UserMenu
-              initial={hello[0]}
-              label={demo ? `Billetera demo · ${hello}` : "Tu wallet"}
+              initial={hello[0].toUpperCase()}
+              color={profile.color}
+              profile={profile}
+              defaultName={roleName}
+              onProfile={
+                session
+                  ? (pr) => setProfile(saveProfile(session.address, pr))
+                  : undefined
+              }
+              label={demo ? `Billetera demo · ${hello}` : hello}
               address={session?.address}
               balance={balance}
               alerts={browserAlerts}
@@ -2448,49 +2467,56 @@ function EnterPublic({
             </p>
 
             <div className="ep-connect">
-              {has ? (
-                <>
-                  {wallets.map((w) => (
-                    <button
-                      key={w.id}
-                      className="btn-primary ep-big"
-                      onClick={() => onEnter({ kind: "cip30", wallet: w.id })}
-                    >
-                      <img src={w.icon} alt="" width={22} height={22} />
-                      Conectar {w.name}
-                    </button>
-                  ))}
-                </>
-              ) : (
-                <>
-                  <p className="ep-none">
-                    <Icon name="info" size={18} /> No encontramos una wallet en
-                    este navegador.
-                  </p>
-                  <div className="ep-pair">
-                    <a
-                      className="btn-primary ep-big btn-a"
-                      href="https://www.lace.io/"
-                      target="_blank"
-                      rel="noreferrer"
-                    >
-                      <Icon name="wallet" size={20} /> Instalar Lace
-                    </a>
-                    <a
-                      className="btn-primary ep-big btn-a"
-                      href="https://eternl.io/"
-                      target="_blank"
-                      rel="noreferrer"
-                    >
-                      <Icon name="wallet" size={20} /> Instalar Eternl
-                    </a>
-                  </div>
-                  <p className="ep-note">
-                    Instalá la <b>extensión</b> del navegador (Chrome, Brave o
-                    Edge). La web de Eternl abierta en una pestaña no se conecta
-                    con otras apps.
-                  </p>
-                </>
+              {(
+                [
+                  ["lace", "Lace", "https://www.lace.io/"],
+                  ["eternl", "Eternl", "https://eternl.io/"],
+                ] as const
+              ).map(([id, label, url]) => {
+                const found = wallets.find((w) => w.id.toLowerCase() === id);
+                return found ? (
+                  <button
+                    key={id}
+                    className="btn-primary ep-big ep-wallet"
+                    onClick={() => onEnter({ kind: "cip30", wallet: found.id })}
+                  >
+                    <img src={found.icon} alt="" width={22} height={22} />
+                    <span>Conectar {label}</span>
+                    <span className="ep-found">✓ detectada</span>
+                  </button>
+                ) : (
+                  <a
+                    key={id}
+                    className="btn-outline ep-big btn-a ep-wallet"
+                    href={url}
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    <Icon name="wallet" size={20} />
+                    <span>Instalar {label}</span>
+                    <span className="ep-missing">no detectada</span>
+                  </a>
+                );
+              })}
+              {wallets
+                .filter((w) => !["lace", "eternl"].includes(w.id.toLowerCase()))
+                .map((w) => (
+                  <button
+                    key={w.id}
+                    className="btn-primary ep-big ep-wallet"
+                    onClick={() => onEnter({ kind: "cip30", wallet: w.id })}
+                  >
+                    <img src={w.icon} alt="" width={22} height={22} />
+                    <span>Conectar {w.name}</span>
+                    <span className="ep-found">✓ detectada</span>
+                  </button>
+                ))}
+              {!has && (
+                <p className="ep-note">
+                  Instalá la <b>extensión</b> del navegador (Chrome, Brave o
+                  Edge) y recargá. La web de Eternl abierta en una pestaña no se
+                  conecta con otras apps.
+                </p>
               )}
             </div>
 
@@ -2625,8 +2651,22 @@ function FundCard({ address }: { address: string }) {
 }
 
 /** The avatar: account details and settings, with «Salir» inside. */
+const AVATAR_COLORS = [
+  "#0f6e5c",
+  "#2563eb",
+  "#7c3aed",
+  "#db2777",
+  "#ea580c",
+  "#ca8a04",
+  "#475569",
+];
+
 function UserMenu(props: {
   initial: string;
+  color?: string;
+  profile: Profile;
+  defaultName: string;
+  onProfile?: (p: Profile) => void;
   label: string;
   address?: string;
   balance: bigint | null;
@@ -2637,11 +2677,22 @@ function UserMenu(props: {
 }) {
   const [open, setOpen] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const [name, setName] = useState("");
+  const [color, setColor] = useState<string | undefined>();
   const ref = useRef<HTMLDivElement>(null);
+  const startEdit = () => {
+    setName(props.profile.name ?? "");
+    setColor(props.profile.color);
+    setEditing(true);
+  };
   useEffect(() => {
     if (!open) return;
     const close = (e: MouseEvent) => {
-      if (!ref.current?.contains(e.target as Node)) setOpen(false);
+      if (!ref.current?.contains(e.target as Node)) {
+        setOpen(false);
+        setEditing(false);
+      }
     };
     const esc = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
     document.addEventListener("mousedown", close);
@@ -2658,7 +2709,11 @@ function UserMenu(props: {
         aria-haspopup="menu"
         aria-expanded={open}
         title="Tu cuenta"
-        onClick={() => setOpen(!open)}
+        style={props.color ? { background: props.color } : undefined}
+        onClick={() => {
+          setOpen(!open);
+          setEditing(false);
+        }}
       >
         {props.initial}
       </button>
@@ -2675,6 +2730,60 @@ function UserMenu(props: {
               </span>
             )}
           </div>
+          {props.onProfile &&
+            (editing ? (
+              <form
+                className="usermenu-edit"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  props.onProfile!({ name, color });
+                  setEditing(false);
+                }}
+              >
+                <label>
+                  Nombre que se muestra
+                  <input
+                    autoFocus
+                    value={name}
+                    maxLength={40}
+                    placeholder={props.defaultName}
+                    onChange={(e) => setName(e.target.value)}
+                  />
+                </label>
+                <span className="small muted">Color del avatar</span>
+                <div className="swatches">
+                  {AVATAR_COLORS.map((c) => (
+                    <button
+                      type="button"
+                      key={c}
+                      aria-label={`Color ${c}`}
+                      className={(color ?? AVATAR_COLORS[0]) === c ? "on" : ""}
+                      style={{ background: c }}
+                      onClick={() => setColor(c)}
+                    />
+                  ))}
+                </div>
+                <p className="small muted">
+                  Se guarda solo en este navegador, no en la cadena.
+                </p>
+                <div className="row">
+                  <button type="submit" className="btn-primary">
+                    Guardar
+                  </button>
+                  <button
+                    type="button"
+                    className="btn-ghost"
+                    onClick={() => setEditing(false)}
+                  >
+                    Cancelar
+                  </button>
+                </div>
+              </form>
+            ) : (
+              <button role="menuitem" onClick={startEdit}>
+                ⚙ Personalizar perfil
+              </button>
+            ))}
           {props.address && (
             <button
               role="menuitem"
