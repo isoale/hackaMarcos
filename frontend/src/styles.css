@@ -913,3 +913,30 @@ code.addr { word-break: break-all; font-size: 11px; color: var(--text); }
 .netpill.net-demo i { background: #d97706; }
 
 .lreadonly { font-size: 12px; font-weight: 600; color: var(--muted); border: 1px solid var(--line); border-radius: 999px; padding: 5px 12px; background: #fff; }
+
+.pr-privacy { margin: 0; padding: 8px 12px; border-radius: 10px; background: var(--panel-2); color: var(--muted); }
+
+/* --------------------------------------------- landing: states, CTAs, lang */
+.lctas { display: flex; gap: 12px; flex-wrap: wrap; margin: 8px 0 10px; }
+.landing .lctas a { display: inline-flex; flex-direction: column; align-items: flex-start; gap: 2px; text-decoration: none; padding: 12px 20px; border-radius: 14px; }
+.landing .lctas a span { font-size: 16px; font-weight: 700; }
+.landing .lctas a small { font-size: 12px; font-weight: 500; opacity: 0.85; }
+.landing .lctas a.btn-outline { color: var(--text); }
+.lstate { display: flex; flex-direction: column; gap: 10px; align-items: flex-start; min-height: 120px; justify-content: center; }
+.lstate .row { gap: 14px; align-items: center; flex-wrap: wrap; }
+.lstate-err b { color: #b42318; }
+.spinner { width: 22px; height: 22px; border-radius: 50%; border: 3px solid #cfe7e0; border-top-color: #0f6e5c; animation: spin 0.9s linear infinite; display: inline-block; vertical-align: middle; }
+.spinner.sm { width: 12px; height: 12px; border-width: 2px; }
+@keyframes spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .spinner { animation: none; } }
+.lstatus { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin: 26px 2px 8px; color: var(--muted); }
+.linkbtn { background: none; border: 0; padding: 0; color: inherit; font: inherit; font-weight: 700; text-decoration: underline; cursor: pointer; }
+.lcard-x { margin: 10px 0 0; }
+.ltech { margin-top: 18px; }
+.ltech summary { cursor: pointer; font-weight: 600; }
+.langsw { display: inline-flex; border: 1px solid var(--line); border-radius: 999px; padding: 2px; background: #fff; }
+.langsw button { border: 0; background: transparent; padding: 4px 9px; border-radius: 999px; font-size: 12px; font-weight: 700; color: var(--muted); cursor: pointer; }
+.langsw button.on { background: #0f6e5c; color: #fff; }
+@media (max-width: 860px) {
+  .landing .lctas a { width: 100%; box-sizing: border-box; }
+}

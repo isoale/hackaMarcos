@@ -474,7 +474,10 @@ function NetworkBanner({ scriptAddress }: { scriptAddress?: string }) {
 type ReviewReq = {
   title: string;
   rows: [string, ReactNode][];
-  fee: bigint;
+  /** The network fee; null when it could not be read (signing is blocked). */
+  fee: bigint | null;
+  /** The fee is an estimate for several transactions (payroll batch). */
+  feeEstimate?: boolean;
   note?: string;
   confirm: string;
   danger?: boolean;
@@ -489,11 +492,15 @@ function reviewTx(r: ReviewReq): Promise<boolean> {
   return reviewGate.review(r);
 }
 
-function feeOf(built: unknown): bigint {
+/** The built transaction's network fee, or null when it cannot be read. */
+function feeOf(built: unknown): bigint | null {
   try {
-    return BigInt(String((built as { fee?: unknown }).fee ?? 0));
+    const raw = (built as { fee?: unknown }).fee;
+    if (raw === undefined || raw === null || raw === "") return null;
+    const fee = BigInt(String(raw));
+    return fee > 0n ? fee : null;
   } catch {
-    return 0n;
+    return null;
   }
 }
 
@@ -518,9 +525,18 @@ function ReviewModal({
       <div className="modal">
         <h3>{req.title}</h3>
         <p className="small muted">
-          Revisá antes de firmar. Después tu wallet te va a pedir la firma.
+          Revisá antes de firmar. Después tu wallet te va a pedir la firma:
+          comprobá que muestre la misma red, el mismo monto y el mismo destino.
         </p>
         <dl className="facts review">
+          <div>
+            <dt>Red</dt>
+            <dd>
+              {SIM
+                ? "Demo simulada (sin blockchain)"
+                : `Cardano ${NET_LABEL} · red de prueba`}
+            </dd>
+          </div>
           {req.rows.map(([k, v]) => (
             <div key={k}>
               <dt>{k}</dt>
@@ -528,10 +544,26 @@ function ReviewModal({
             </div>
           ))}
           <div>
-            <dt>Costo de red (lo cobra Cardano)</dt>
-            <dd>{formatAda(req.fee, 6)} ADA</dd>
+            <dt>
+              {req.feeEstimate
+                ? "Costo de red estimado (lo cobra Cardano)"
+                : "Costo de red (lo cobra Cardano)"}
+            </dt>
+            <dd>
+              {req.fee === null ? (
+                <span className="hint-err">costo desconocido</span>
+              ) : (
+                `${req.feeEstimate ? "≈ " : ""}${formatAda(req.fee, 6)} ADA`
+              )}
+            </dd>
           </div>
         </dl>
+        {req.fee === null && (
+          <p className="hint-err small">
+            No pude leer el costo de red de esta transacción, así que no te dejo
+            firmarla. Volvé y armala de nuevo.
+          </p>
+        )}
         {req.note && <p className="small muted">{req.note}</p>}
         <p className="small muted">
           La transacción vence en {TX_TTL_MS / 60_000} minutos: si tardás más,
@@ -544,6 +576,7 @@ function ReviewModal({
           <button
             className={req.danger ? "btn-danger strong" : "btn-primary"}
             onClick={() => done(true)}
+            disabled={req.fee === null}
             autoFocus
           >
             {req.confirm}
@@ -1086,6 +1119,7 @@ function PayrollPage({
         title: `Revisá la nómina: ${queue.length} pagos`,
         confirm: `Empezar: ${queue.length} firma${queue.length === 1 ? "" : "s"}`,
         fee: netEstimate,
+        feeEstimate: true,
         rows: [
           ["Período", PERIODS[p.period].label],
           ["Empleados", String(queue.length)],
@@ -1199,6 +1233,26 @@ function PayrollPage({
                 Exportar
               </button>
             )}
+            {p.employees.length > 0 && (
+              <button
+                className="btn-ghost"
+                title="Borra la nómina guardada en este navegador"
+                onClick={() => {
+                  if (
+                    !window.confirm(
+                      "¿Borrar la nómina de este navegador? Se pierden nombres, direcciones, días y asistencia. Los pagos ya abiertos no cambian. Si la querés conservar, exportala antes.",
+                    )
+                  )
+                    return;
+                  forgetPayroll(session.address);
+                  setP(emptyPayroll());
+                  setState({});
+                  setMsgs(["Borré la nómina de este navegador."]);
+                }}
+              >
+                Borrar
+              </button>
+            )}
             {demo && p.employees.length === 0 && (
               <button
                 className="btn-outline"
@@ -1231,6 +1285,12 @@ function PayrollPage({
             Subí tu Excel (.xlsx) o un CSV con las columnas nombre, direccion,
             categoria, dias (por semana) y valor_dia (en ADA; si falta, usa el
             de la categoría). Las categorías nuevas se crean solas.
+          </p>
+          <p className="small pr-privacy">
+            🔒 La nómina (nombres, direcciones, días y asistencia) se guarda
+            solo en este navegador: no va a la cadena ni a ningún servidor. No
+            la uses en una computadora compartida; podés exportarla o borrarla
+            cuando quieras.
           </p>
           <div className="pr-join">
             <div>
@@ -1274,7 +1334,7 @@ function PayrollPage({
                 <p
                   key={i}
                   className={
-                    i === 0 && /^(Import|Listo|Lo agregué)/.test(m)
+                    i === 0 && /^(Import|Listo|Lo agregué|Borré)/.test(m)
                       ? "hint-ok small"
                       : "hint-err small"
                   }
@@ -4057,7 +4117,9 @@ function EnterDemo({ onEnter }: { onEnter: (a: Access) => void }) {
                   <b>{title}</b>
                   <span className="muted small">{text}</span>
                 </div>
-                <span className="ep-go" aria-hidden="true">→</span>
+                <span className="ep-go" aria-hidden="true">
+                  →
+                </span>
               </button>
             ))}
           </aside>
@@ -4428,7 +4490,11 @@ function CreateStream({
           ],
           [
             "Sale de tu billetera en total",
-            <b key="t">{formatAda(total + fee + deposit + netFee, 2)} ADA</b>,
+            <b key="t">
+              {netFee === null
+                ? `${formatAda(total + fee + deposit, 2)} ADA + costo de red`
+                : `${formatAda(total + fee + deposit + netFee, 2)} ADA`}
+            </b>,
           ],
         ],
         note: "El trabajador va a poder cobrar lo ganado en cualquier momento. Vos podés cancelar: le pagás lo ganado hasta ese momento y te vuelve el resto.",
@@ -4721,7 +4787,9 @@ function StreamCard({
           ],
           [
             "Llega a tu billetera (menos el costo de red)",
-            `≈ ${formatAda(amount - netFee, 4)} ADA`,
+            netFee === null
+              ? `${formatAda(amount, 4)} ADA menos el costo de red`
+              : `≈ ${formatAda(amount - netFee, 4)} ADA`,
           ],
         ],
         note: final

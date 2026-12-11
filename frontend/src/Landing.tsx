@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useState } from "react";
 
 import {
   accrued,
@@ -13,7 +13,6 @@ import {
   availableCip30,
   formatAda,
   NET_LABEL,
-  NET_NAME,
   NETWORK,
   SIM,
   DEMO_ON_DEMAND,
@@ -22,10 +21,11 @@ import {
   resolveNetwork,
   shortAddr,
 } from "./caudal";
+import { type Lang, useLang } from "./lang";
 
 // Public landing page. Like the dashboard, every figure comes from the chain:
 // the live stream UTxOs, the Settings UTxO and the script's transaction history.
-// Nothing here is sample data.
+// Nothing here is sample data, and nothing here signs: it only reads.
 
 type Live = {
   streams: Stream[];
@@ -40,6 +40,274 @@ type Live = {
 const isAda = (s: Stream) =>
   s.datum.assetPolicy === "" && s.datum.assetName === "";
 
+const EXPLORER: string | null =
+  (NETWORK as string) === "preprod" ? "https://preprod.cardanoscan.io" : null;
+
+/** Where the real app and the simulated demo live. */
+const REAL_APP = "/#/app";
+const DEMO_APP = "/?demo#/app";
+const HAS_REAL = !SIM || DEMO_ON_DEMAND;
+const NET_PRETTY = SIM
+  ? "Preprod"
+  : NETWORK.charAt(0).toUpperCase() + NETWORK.slice(1);
+const NET_HUMAN = `Cardano ${NET_PRETTY}`;
+
+// ------------------------------------------------------------------ texts
+const TX = {
+  es: {
+    skip: "Saltar al contenido",
+    navHow: "Cómo funciona",
+    navSec: "Seguridad",
+    navFaq: "Preguntas",
+    navCta: SIM ? "Abrir la demo" : "Abrir la app",
+    eyebrow: "Sueldos que fluyen por segundo, sobre Cardano",
+    h1: "El sueldo se suelta segundo a segundo.",
+    lead: "La empresa deposita el sueldo una sola vez y se libera solo, segundo a segundo. El trabajador ve cuánto ganó y lo cobra cuando quiere, sin esperar a fin de mes. Si la empresa cancela, el trabajador se queda con lo trabajado y el resto vuelve.",
+    ctaReal: `Abrir la app en ${NET_HUMAN}`,
+    ctaRealNote: "Con tu wallet (Lace o Eternl), en la red de prueba",
+    ctaDemo: "Probar la demo",
+    ctaDemoNote: "Sin wallet ni blockchain, todo simulado en tu navegador",
+    ctaHow: "Ver cómo funciona",
+    youAreDemo:
+      "Estás en la demo simulada: nada de esto está en la blockchain.",
+    // live card
+    loading: `Consultando ${NET_HUMAN}…`,
+    errTitle: `No pude conectar con ${NET_HUMAN}`,
+    errBody:
+      "Puede ser la red o el proveedor de datos. Los contratos siguen funcionando igual.",
+    retry: "Reintentar",
+    explorer: "Ver el contrato en el explorador",
+    updated: (t: string) => `Actualizado a las ${t}`,
+    noneTitle: "Ningún pago fluyendo ahora",
+    noneBody: `Cuando una empresa abra un pago en ${NET_HUMAN}, acá vas a ver su saldo subir segundo a segundo.`,
+    noneCta: "Abrir el primero",
+    soon: "próximamente",
+    simChip: "simulado",
+    liveChip: "en vivo",
+    liveTitle: SIM ? "Pago de ejemplo" : `Pago real en ${NET_PRETTY}`,
+    accruing: "devengando",
+    onlyWorker: "solo puede cobrarlo el trabajador, desde su wallet",
+    availableNow: "Disponible ahora",
+    of: (total: string, left: string) => `de ${total} ADA · termina en ${left}`,
+    days: (n: number) => `${n} días`,
+    mins: (n: number) => `${n} min`,
+    claimed: "Cobrado",
+    readOnly: "Solo lectura",
+    readOnlyTitle: "Esta tarjeta solo muestra datos",
+    footSim: "Pago de ejemplo de la demo simulada (sin blockchain).",
+    footReal:
+      "Pago real, leído de la cadena ahora mismo. Esta página solo mira: no firma ni mueve fondos.",
+    viewTx: "Verlo en el explorador ↗",
+    // stats
+    statsLabel: "El protocolo en vivo",
+    sActive: "Pagos activos",
+    sLocked: "ADA bloqueados en el contrato",
+    sFlow: "Fluyendo ahora",
+    sPaid: "Pagado a trabajadores",
+    sProto: "Protocolo",
+    paused: "en pausa",
+    active: "activo",
+    perHour: "ADA/h",
+    dataFrom: SIM
+      ? DEMO_ON_DEMAND
+        ? "Datos de una demo simulada en tu navegador (sin blockchain; la app real está en Cardano Preprod)."
+        : "Datos de una demo simulada en tu navegador (sin blockchain)."
+      : NETWORK === "devnet"
+        ? "Datos de un devnet local (red de prueba, el ADA no tiene valor)."
+        : `Datos de ${NET_HUMAN}, la red de prueba pública: el ADA no tiene valor.`,
+    publicData:
+      "Las direcciones y los montos en Cardano son públicos: cualquiera puede verlos en un explorador.",
+    offline: `La app en ${NET_HUMAN} se habilita en breve. Mientras tanto podés ver cómo funciona y probar la demo.`,
+    pending: (p: boolean, bps: number, when: string) =>
+      `Cambio de configuración anunciado: pausa=${p ? "sí" : "no"}, comisión=${bps} bps. No puede aplicarse antes de ${when}.`,
+    // how
+    howH: "Tres pasos, cero planillas",
+    howP: "La plata no queda en la cuenta de nadie: queda en un contrato que solo paga lo que el tiempo ya justificó.",
+    s1t: "La empresa abre el pago",
+    s1: "Deposita el sueldo del período en el contrato. Desde ese momento la plata ya no está en la wallet de nadie.",
+    s2t: "El saldo se devenga solo",
+    s2: "El contrato calcula cuánto corresponde por segundo. Nadie tiene que firmar nada para que avance.",
+    s3t: "El trabajador cobra cuando quiere",
+    s3: "Retira lo disponible y el pago sigue con el resto. Si la empresa cancela, el trabajador cobra lo trabajado y el sobrante vuelve.",
+    // security
+    secH: "Qué garantiza el contrato",
+    secP: "Son reglas del contrato, no promesas de la interfaz. Tiene 71 pruebas automatizadas contra intentos de alterar pagos y un recorrido completo en un devnet. Todavía no tiene una auditoría formal externa.",
+    g1t: "Nunca paga de más",
+    g1: "Solo se puede retirar lo devengado hasta ese momento, redondeando hacia abajo. El contrato no confía en el reloj de nadie.",
+    g2t: "No se cobra dos veces",
+    g2: "Cada cobro actualiza cuánto se retiró, y ese número solo sube. Una transacción no puede tocar dos pagos.",
+    g3t: "La pausa no retiene sueldos",
+    g3: "La pausa solo frena pagos nuevos. Cobrar y cancelar funcionan siempre, aunque el protocolo esté en pausa.",
+    g4t: "Solo el dueño de cada rol firma",
+    g4: "Cobra solo el trabajador y cancela solo la empresa. Un pago falso sin su NFT no se puede gastar como si fuera real.",
+    g5t: "Una clave de administración, con límites",
+    g5: "Hoy una sola clave puede pausar los pagos nuevos y cambiar la comisión. Cada cambio se anuncia y recién se aplica 24 h después, la comisión tiene un tope fijo del 1 % y esa clave no puede mover los fondos de ningún pago.",
+    g6t: "Todo es verificable",
+    contract: "Contrato",
+    createdN: (n: number) => ` ${n} pagos creados en ${NET_HUMAN}.`,
+    code: "El código del contrato, las pruebas y la especificación son públicos en",
+    techH: "Detalles técnicos",
+    tech: (fee: string) =>
+      `Contrato en Aiken (Plutus V3) · configuración con Settings de la contracts-library de IOG · comisión ${fee} al crear, con tope del 1 % en el contrato · depósito de 3 ADA que vuelve al cerrar · pausa de emergencia que nunca retiene sueldos.`,
+    minFee: "mín. 1 ADA",
+    // faq
+    faqH: "Preguntas frecuentes",
+    q1: "¿Qué pasa si la empresa cancela el pago?",
+    a1: "La cancelación le paga al trabajador todo lo devengado hasta ese momento, en la misma transacción, y le devuelve a la empresa lo que faltaba más el depósito. La empresa no puede fechar la cancelación hacia atrás para pagar menos.",
+    q2: "¿Se puede cobrar dos veces lo mismo?",
+    a2: "No. El contrato guarda cuánto se retiró, exige que ese número solo suba y que cada transacción toque un solo pago.",
+    q3: "¿Qué pasa si el protocolo se pausa?",
+    a3: "No se pueden abrir pagos nuevos. Los que ya existen siguen corriendo: el trabajador cobra lo ganado y la empresa puede cancelar. Ni el administrador puede congelar sueldos ya devengados.",
+    q4: "¿Cuánto cuesta?",
+    a4: (fee: string) =>
+      `Una comisión única al abrir el pago (${fee}, con tope fijo en el contrato) más el costo de red de cada transacción. Cobrar no paga comisión. La empresa deja un depósito chico (3 ADA) que vuelve cuando el pago se cierra.`,
+    q5: "¿Necesito una cuenta?",
+    a5: SIM
+      ? "No hay usuario ni contraseña: tu identidad es tu wallet. En la demo simulada hay billeteras de prueba para empresa, trabajador y admin."
+      : "No hay usuario ni contraseña: tu identidad es tu wallet (Lace o Eternl, en Preprod). Si no tenés una, probá la demo.",
+    q6: "¿Esto ya está corriendo en Cardano?",
+    a6: SIM
+      ? DEMO_ON_DEMAND
+        ? "Sí, en Cardano Preprod. Esta página es la demo simulada (sin blockchain); la app real está en la misma dirección sin «?demo»."
+        : "El contrato está listo y probado; mientras tanto la app corre como demo simulada en tu navegador, con las mismas reglas."
+      : `Sí: esta página lee los pagos reales de ${NET_HUMAN} ahora mismo. Cada número de arriba sale de la cadena, no de una base de datos.`,
+    // final cta
+    endH: "Probalo ahora",
+    endP: HAS_REAL
+      ? "Con una wallet en Preprod abrís pagos reales en la red de prueba. Sin wallet, la demo simulada muestra todo el recorrido: empresa, trabajador y admin."
+      : "La demo simulada muestra todo el recorrido: empresa, trabajador y admin.",
+    getLace: "Descargar Lace",
+    getEternl: "Descargar Eternl",
+    foot: "Caudal · Cardano DevX Hackathon",
+    langLabel: "Idioma",
+  },
+  en: {
+    skip: "Skip to content",
+    navHow: "How it works",
+    navSec: "Security",
+    navFaq: "FAQ",
+    navCta: SIM ? "Open the demo" : "Open the app",
+    eyebrow: "Salaries that flow by the second, on Cardano",
+    h1: "Pay that flows second by second.",
+    lead: "The employer deposits the salary once and it is released on its own, every second. The worker sees what they have earned and withdraws it whenever they want, without waiting for payday. If the employer cancels, the worker keeps what they worked for and the rest goes back.",
+    ctaReal: `Open the app on ${NET_HUMAN}`,
+    ctaRealNote: "With your wallet (Lace or Eternl), on the test network",
+    ctaDemo: "Try the demo",
+    ctaDemoNote:
+      "No wallet, no blockchain: everything simulated in your browser",
+    ctaHow: "See how it works",
+    youAreDemo:
+      "You are in the simulated demo: none of this is on the blockchain.",
+    loading: `Querying ${NET_HUMAN}…`,
+    errTitle: `Could not reach ${NET_HUMAN}`,
+    errBody:
+      "It may be the network or the data provider. The contracts keep working regardless.",
+    retry: "Retry",
+    explorer: "See the contract on the explorer",
+    updated: (t: string) => `Updated at ${t}`,
+    noneTitle: "No payment flowing right now",
+    noneBody: `When an employer opens a payment on ${NET_HUMAN}, you will see its balance grow here, second by second.`,
+    noneCta: "Open the first one",
+    soon: "coming soon",
+    simChip: "simulated",
+    liveChip: "live",
+    liveTitle: SIM ? "Sample payment" : `Real payment on ${NET_PRETTY}`,
+    accruing: "accruing",
+    onlyWorker: "only the worker can claim it, from their wallet",
+    availableNow: "Available now",
+    of: (total: string, left: string) => `of ${total} ADA · ends in ${left}`,
+    days: (n: number) => `${n} days`,
+    mins: (n: number) => `${n} min`,
+    claimed: "Claimed",
+    readOnly: "Read only",
+    readOnlyTitle: "This card only shows data",
+    footSim: "Sample payment from the simulated demo (no blockchain).",
+    footReal:
+      "A real payment, read from the chain right now. This page only looks: it signs nothing and moves no funds.",
+    viewTx: "View it on the explorer ↗",
+    statsLabel: "The protocol, live",
+    sActive: "Active payments",
+    sLocked: "ADA locked in the contract",
+    sFlow: "Flowing now",
+    sPaid: "Paid to workers",
+    sProto: "Protocol",
+    paused: "paused",
+    active: "active",
+    perHour: "ADA/h",
+    dataFrom: SIM
+      ? DEMO_ON_DEMAND
+        ? "Data from a demo simulated in your browser (no blockchain; the real app runs on Cardano Preprod)."
+        : "Data from a demo simulated in your browser (no blockchain)."
+      : NETWORK === "devnet"
+        ? "Data from a local devnet (test network, the ADA has no value)."
+        : `Data from ${NET_HUMAN}, the public test network: the ADA has no value.`,
+    publicData:
+      "Addresses and amounts on Cardano are public: anyone can see them on an explorer.",
+    offline: `The app on ${NET_HUMAN} opens soon. Meanwhile you can see how it works and try the demo.`,
+    pending: (p: boolean, bps: number, when: string) =>
+      `Configuration change announced: pause=${p ? "yes" : "no"}, fee=${bps} bps. It cannot apply before ${when}.`,
+    howH: "Three steps, no spreadsheets",
+    howP: "The money sits in nobody's account: it sits in a contract that only pays what time has already earned.",
+    s1t: "The employer opens the payment",
+    s1: "They deposit the period's salary in the contract. From then on the money is in nobody's wallet.",
+    s2t: "The balance accrues on its own",
+    s2: "The contract works out what is due each second. Nobody has to sign anything for it to advance.",
+    s3t: "The worker claims whenever they want",
+    s3: "They withdraw what is available and the payment continues with the rest. If the employer cancels, the worker gets what they worked for and the remainder goes back.",
+    secH: "What the contract guarantees",
+    secP: "These are contract rules, not promises of the interface. It has 71 automated tests against attempts to tamper with payments, plus an end-to-end run on a devnet. It has not had a formal external audit yet.",
+    g1t: "Never overpays",
+    g1: "Only what has accrued so far can be withdrawn, rounded down. The contract trusts nobody's clock.",
+    g2t: "No double claims",
+    g2: "Every claim records how much was withdrawn, and that number only goes up. One transaction cannot touch two payments.",
+    g3t: "Pausing never holds salaries",
+    g3: "A pause only stops new payments. Claiming and cancelling always work, even while the protocol is paused.",
+    g4t: "Only the right person signs",
+    g4: "Only the worker claims and only the employer cancels. A fake payment without its NFT cannot be spent as a real one.",
+    g5t: "One admin key, with limits",
+    g5: "Today a single key can pause new payments and change the fee. Every change is announced and only applies 24 h later, the fee has a fixed 1 % cap, and that key cannot move the funds of any payment.",
+    g6t: "Everything is verifiable",
+    contract: "Contract",
+    createdN: (n: number) => ` ${n} payments created on ${NET_HUMAN}.`,
+    code: "The contract code, tests and specification are public on",
+    techH: "Technical details",
+    tech: (fee: string) =>
+      `Aiken contract (Plutus V3) · configuration through Settings from IOG's contracts-library · ${fee} fee on creation, capped at 1 % by the contract · 3 ADA deposit returned on close · emergency pause that never holds salaries.`,
+    minFee: "min. 1 ADA",
+    faqH: "Frequently asked questions",
+    q1: "What happens if the employer cancels?",
+    a1: "Cancelling pays the worker everything accrued so far, in the same transaction, and returns to the employer what was left plus the deposit. The employer cannot backdate a cancellation to pay less.",
+    q2: "Can the same amount be claimed twice?",
+    a2: "No. The contract records how much was withdrawn, requires that number to only go up, and lets each transaction touch a single payment.",
+    q3: "What happens if the protocol is paused?",
+    a3: "No new payments can be opened. Existing ones keep running: the worker claims what they earned and the employer can cancel. Not even the admin can freeze salaries already earned.",
+    q4: "How much does it cost?",
+    a4: (fee: string) =>
+      `A one-off fee when the payment is opened (${fee}, capped by the contract) plus the network cost of each transaction. Claiming pays no fee. The employer leaves a small deposit (3 ADA) that comes back when the payment closes.`,
+    q5: "Do I need an account?",
+    a5: SIM
+      ? "There is no username or password: your wallet is your identity. The simulated demo has test wallets for employer, worker and admin."
+      : "There is no username or password: your wallet is your identity (Lace or Eternl, on Preprod). If you have none, try the demo.",
+    q6: "Is this already running on Cardano?",
+    a6: SIM
+      ? DEMO_ON_DEMAND
+        ? "Yes, on Cardano Preprod. This page is the simulated demo (no blockchain); the real app is at the same address without “?demo”."
+        : "The contract is ready and tested; meanwhile the app runs as a demo simulated in your browser, with the same rules."
+      : `Yes: this page reads the real payments on ${NET_HUMAN} right now. Every number above comes from the chain, not from a database.`,
+    endH: "Try it now",
+    endP: HAS_REAL
+      ? "With a Preprod wallet you open real payments on the test network. Without one, the simulated demo shows the whole journey: employer, worker and admin."
+      : "The simulated demo shows the whole journey: employer, worker and admin.",
+    getLace: "Get Lace",
+    getEternl: "Get Eternl",
+    foot: "Caudal · Cardano DevX Hackathon",
+    langLabel: "Language",
+  },
+};
+type Texts = (typeof TX)["es"];
+
+const locale = (lang: Lang) => (lang === "en" ? "en-US" : "es-AR");
+
 export function Landing({
   provider,
   deployment,
@@ -47,9 +315,15 @@ export function Landing({
   provider: Provider | null;
   deployment: CaudalDeployment | null;
 }) {
+  const [lang, setLang] = useLang();
+  const t: Texts = TX[lang];
   const [live, setLive] = useState<Live | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [updatedAt, setUpdatedAt] = useState<number | null>(null);
   const [now, setNow] = useState(Date.now());
+  const [reloadTick, setReloadTick] = useState(0);
+  const retry = useCallback(() => setReloadTick((n) => n + 1), []);
 
   // Without a deployment (e.g. preprod not launched yet) the page still
   // explains the product; only the live figures are missing.
@@ -60,12 +334,12 @@ export function Landing({
     const id = location.hash.slice(1);
     if (id && id !== "top") document.getElementById(id)?.scrollIntoView();
   }, []);
-  const wait = offline ? "—" : "…";
   useEffect(() => {
     if (!provider || !deployment) return;
     let stop = false;
     let history: StreamHistory | null = null;
     const load = async () => {
+      setLoading(true);
       try {
         const network = await resolveNetwork(provider);
         const networkId = NETWORK === "devnet" || NETWORK === "preprod" ? 0 : 1;
@@ -99,9 +373,12 @@ export function Landing({
             scriptAddress: contract.scriptAddress,
           });
           setError(null);
+          setUpdatedAt(Date.now());
         }
       } catch (e) {
         if (!stop) setError(e instanceof Error ? e.message : String(e));
+      } finally {
+        if (!stop) setLoading(false);
       }
     };
     load();
@@ -112,7 +389,7 @@ export function Landing({
       clearInterval(poll);
       clearInterval(tick);
     };
-  }, [provider, deployment]);
+  }, [provider, deployment, reloadTick]);
 
   const ada = live?.streams.filter(isAda) ?? [];
   const locked = ada.reduce(
@@ -126,17 +403,71 @@ export function Landing({
       sum + (s.datum.total * 3_600_000n) / BigInt(s.datum.end - s.datum.start),
     0n,
   );
-  const featured = [...flowing].sort((a, b) =>
-    b.datum.total > a.datum.total ? 1 : -1,
-  )[0];
+  // The one that keeps flowing longest: the standing Preprod sample payment.
+  const featured = [...flowing].sort((a, b) => b.datum.end - a.datum.end)[0];
   const fee = live
-    ? `${(live.feeBps / 100).toLocaleString("es-AR", { maximumFractionDigits: 2 })} % (mín. 1 ADA)`
-    : wait;
+    ? `${(live.feeBps / 100).toLocaleString(locale(lang), { maximumFractionDigits: 2 })} % (${t.minFee})`
+    : "0,3 %";
+  const scriptAddress =
+    live?.scriptAddress ?? deployment?.derived?.streamAddress ?? null;
+  const explorerHref =
+    !SIM && EXPLORER && scriptAddress
+      ? `${EXPLORER}/address/${scriptAddress}`
+      : null;
+  const time = (ms: number) =>
+    new Date(ms).toLocaleTimeString(locale(lang), { hour12: false });
+  // What the live figures show while they are not there: an explicit state.
+  const status: "offline" | "loading" | "error" | "ok" = offline
+    ? "offline"
+    : live
+      ? "ok"
+      : error
+        ? "error"
+        : "loading";
+  const dash = "—";
+
+  const ctas = (big: boolean) => (
+    <div className="lctas">
+      {SIM ? (
+        <>
+          <a href="#/app" className={`btn-primary ${big ? "big" : ""}`}>
+            <span>{t.ctaDemo}</span>
+            <small>{t.ctaDemoNote}</small>
+          </a>
+          {HAS_REAL && (
+            <a
+              href={REAL_APP}
+              className={`btn-outline btn-a ${big ? "big" : ""}`}
+            >
+              <span>{t.ctaReal}</span>
+              <small>{t.ctaRealNote}</small>
+            </a>
+          )}
+        </>
+      ) : (
+        <>
+          <a href={REAL_APP} className={`btn-primary ${big ? "big" : ""}`}>
+            <span>{t.ctaReal}</span>
+            <small>{t.ctaRealNote}</small>
+          </a>
+          {DEMO_ON_DEMAND && (
+            <a
+              href={DEMO_APP}
+              className={`btn-outline btn-a ${big ? "big" : ""}`}
+            >
+              <span>{t.ctaDemo}</span>
+              <small>{t.ctaDemoNote}</small>
+            </a>
+          )}
+        </>
+      )}
+    </div>
+  );
 
   return (
     <div className="landing light">
       <a className="skip" href="#main">
-        Saltar al contenido
+        {t.skip}
       </a>
       <nav className="lnav">
         <a href="#top" className="lnav-brand">
@@ -145,222 +476,231 @@ export function Landing({
         <span className={`netbadge net-${SIM ? "demo" : NETWORK}`}>
           {NET_LABEL}
         </span>
-        <a href="#como">Cómo funciona</a>
-        <a href="#seguridad">Seguridad</a>
-        <a href="#preguntas">Preguntas</a>
+        <a href="#como">{t.navHow}</a>
+        <a href="#seguridad">{t.navSec}</a>
+        <a href="#preguntas">{t.navFaq}</a>
+        <div className="langsw" role="group" aria-label={t.langLabel}>
+          {(["es", "en"] as Lang[]).map((l) => (
+            <button
+              key={l}
+              className={lang === l ? "on" : ""}
+              aria-pressed={lang === l}
+              onClick={() => setLang(l)}
+            >
+              {l.toUpperCase()}
+            </button>
+          ))}
+        </div>
         <a href="#/app" className="btn-primary lnav-cta">
-          Abrir la app
+          {t.navCta}
         </a>
       </nav>
 
       <main id="main">
         <section className="lhero" id="top">
           <div>
-            <p className="eyebrow">
-              Pagos por segundo sobre Cardano · {NET_NAME}
-            </p>
-            <h1>El sueldo se suelta segundo a segundo.</h1>
-            <p className="lead">
-              La empresa deposita el monto una sola vez y la plata se libera
-              sola. El trabajador entra, ve cuánto tiene disponible y cobra
-              cuando quiere. Si la empresa cancela, el trabajador cobra lo
-              trabajado y el resto vuelve.
-            </p>
-            <div className="row">
-              <a href="#/app" className="btn-primary big">
-                Abrir la app
-              </a>
+            <p className="eyebrow">{t.eyebrow}</p>
+            <h1>{t.h1}</h1>
+            <p className="lead">{t.lead}</p>
+            {ctas(true)}
+            <p className="small">
               <a href="#como" className="link">
-                Ver cómo funciona
+                {t.ctaHow}
               </a>
-            </div>
-            <p className="small muted">
-              Contrato en Aiken + Settings de la contracts-library de IOG ·
-              comisión {fee} al crear · pausa de emergencia que nunca retiene
-              sueldos
             </p>
+            {SIM && <p className="small muted">{t.youAreDemo}</p>}
           </div>
 
-          <div className="lcard">
+          <div className="lcard" aria-live="polite">
             {featured ? (
-              <FeaturedStream stream={featured} now={now} />
+              <FeaturedStream
+                stream={featured}
+                now={now}
+                t={t}
+                lang={lang}
+                explorer={explorerHref}
+              />
+            ) : status === "loading" ? (
+              <div className="lstate">
+                <span className="spinner" aria-hidden="true" />
+                <b>{t.loading}</b>
+              </div>
+            ) : status === "error" ? (
+              <div className="lstate lstate-err">
+                <b>{t.errTitle}</b>
+                <p className="small muted">{t.errBody}</p>
+                <div className="row">
+                  <button
+                    className="btn-primary"
+                    onClick={retry}
+                    disabled={loading}
+                  >
+                    {loading ? t.loading : t.retry}
+                  </button>
+                  {explorerHref && (
+                    <a
+                      className="link"
+                      href={explorerHref}
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      {t.explorer} ↗
+                    </a>
+                  )}
+                </div>
+              </div>
             ) : (
               <div>
                 <div className="lcard-head">
-                  <b>Ningún stream fluyendo ahora</b>
+                  <b>{t.noneTitle}</b>
                   <span className="chip">
-                    {live
-                      ? SIM
-                        ? "simulado"
-                        : "en vivo"
-                      : offline
-                        ? "próximamente"
-                        : "conectando…"}
+                    {status === "offline"
+                      ? t.soon
+                      : SIM
+                        ? t.simChip
+                        : t.liveChip}
                   </span>
                 </div>
-                <p className="muted">
-                  Cuando una empresa abra un stream en {NET_NAME}, acá vas a ver
-                  su saldo subir segundo a segundo
-                  {SIM
-                    ? " (en la demo, simulado)."
-                    : ", leído directo de la cadena."}
-                </p>
+                <p className="muted">{t.noneBody}</p>
                 <a href="#/app" className="btn-primary">
-                  Abrir el primero
+                  {t.noneCta}
                 </a>
               </div>
             )}
-            <p className="small muted lcard-foot">
-              {featured
-                ? SIM
-                  ? "Stream de ejemplo de la demo simulada (sin blockchain)."
-                  : "Stream real, leído de la cadena ahora mismo. Es solo para mirar: esta página no firma ni mueve fondos."
-                : ""}
-              {error ? ` No pude leer la cadena: ${error}` : ""}
-            </p>
+            {featured && (
+              <p className="small muted lcard-foot">
+                {SIM ? t.footSim : t.footReal}
+              </p>
+            )}
           </div>
         </section>
 
-        <section className="lstats" aria-label="El protocolo en vivo">
+        <div className="lstatus small" aria-live="polite">
+          {status === "ok" && updatedAt && (
+            <span>
+              <span className="dot dot-live" /> {t.updated(time(updatedAt))}
+              {error && ` · ${t.errTitle}`}
+            </span>
+          )}
+          {status === "loading" && (
+            <span>
+              <span className="spinner sm" aria-hidden="true" /> {t.loading}
+            </span>
+          )}
+          {status === "error" && (
+            <span className="hint-err">
+              {t.errTitle} ·{" "}
+              <button className="linkbtn" onClick={retry} disabled={loading}>
+                {t.retry}
+              </button>
+            </span>
+          )}
+          {explorerHref && (
+            <a
+              className="link"
+              href={explorerHref}
+              target="_blank"
+              rel="noreferrer"
+            >
+              {t.explorer} ↗
+            </a>
+          )}
+        </div>
+        <section className="lstats" aria-label={t.statsLabel}>
+          <Stat label={t.sActive} value={live ? String(ada.length) : dash} />
+          <Stat label={t.sLocked} value={live ? formatAda(locked, 2) : dash} />
           <Stat
-            label="Streams activos"
-            value={live ? String(ada.length) : wait}
+            label={t.sFlow}
+            value={live ? `${formatAda(perHour, 2)} ${t.perHour}` : dash}
           />
           <Stat
-            label="ADA bloqueados en el contrato"
-            value={live ? formatAda(locked, 2) : wait}
-          />
-          <Stat
-            label="Fluyendo ahora"
-            value={live ? `${formatAda(perHour, 2)} ADA/h` : wait}
-          />
-          <Stat
-            label="Pagado a trabajadores"
+            label={t.sPaid}
             value={
               live?.paidToWorkers != null
                 ? `${formatAda(live.paidToWorkers, 2)} ADA`
-                : wait
+                : dash
             }
           />
           <Stat
-            label="Protocolo"
+            label={t.sProto}
             value={
               live
                 ? live.paused
-                  ? "en pausa"
-                  : "activo"
-                : offline
-                  ? "próximamente"
-                  : "…"
+                  ? t.paused
+                  : t.active
+                : status === "offline"
+                  ? t.soon
+                  : dash
             }
-            tone={live?.paused ? "warn" : "ok"}
+            tone={live ? (live.paused ? "warn" : "ok") : undefined}
           />
         </section>
         <p className="small muted lpublic">
-          Datos de{" "}
-          {SIM
-            ? DEMO_ON_DEMAND
-              ? "una demo simulada en tu navegador (sin blockchain; la app real está en Cardano Preprod)"
-              : "una demo simulada en tu navegador (sin blockchain; el contrato real se publica en preprod en breve)"
-            : NETWORK === "devnet"
-              ? "un devnet local (red de prueba, el ADA no tiene valor)"
-              : "Cardano Preprod (red de prueba pública)"}
-          . Las direcciones y los montos en Cardano son públicos: cualquiera
-          puede verlos en un explorador.
+          {t.dataFrom} {t.publicData}
         </p>
-        {offline && (
-          <p className="lpending">
-            La app en {NETWORK === "preprod" ? "Cardano Preprod" : NETWORK} se
-            habilita en breve. Mientras tanto podés ver cómo funciona y revisar
-            el código; los números en vivo aparecen apenas el contrato esté
-            publicado.
-          </p>
-        )}
+        {offline && <p className="lpending">{t.offline}</p>}
         {live?.pending && (
           <p className="hint-warn small lpending">
-            Cambio de gobernanza anunciado: pausa=
-            {live.pending.paused ? "sí" : "no"}, comisión=
-            {live.pending.feeBps} bps. No puede aplicarse antes de{" "}
-            {new Date(live.pending.applyAfter).toLocaleString("es-AR", {
-              hour12: false,
-            })}
-            .
+            {t.pending(
+              live.pending.paused,
+              live.pending.feeBps,
+              new Date(live.pending.applyAfter).toLocaleString(locale(lang), {
+                hour12: false,
+              }),
+            )}
           </p>
         )}
 
         <section id="como" className="lsection">
-          <h2>Tres pasos, cero planillas</h2>
-          <p className="muted">
-            La plata no queda en la cuenta de nadie: queda en un contrato que
-            solo paga lo que el tiempo ya justificó.
-          </p>
+          <h2>{t.howH}</h2>
+          <p className="muted">{t.howP}</p>
           <div className="lsteps">
-            <Step n="01" title="La empresa abre el stream">
-              Una transacción acuña un NFT único y bloquea el monto en el
-              script. Desde ese momento la plata ya no está en la wallet de
-              nadie.
+            <Step n="01" title={t.s1t}>
+              {t.s1}
             </Step>
-            <Step n="02" title="El saldo se devenga solo">
-              El contrato calcula cuánto corresponde por segundo. Nadie firma
-              nada para que avance: el tiempo hace el trabajo.
+            <Step n="02" title={t.s2t}>
+              {t.s2}
             </Step>
-            <Step n="03" title="El trabajador cobra cuando quiere">
-              Retira lo disponible y el stream sigue con el resto. El último
-              cobro cierra el stream y le devuelve el depósito a la empresa. Si
-              la empresa cancela, el trabajador cobra lo trabajado y el sobrante
-              vuelve.
+            <Step n="03" title={t.s3t}>
+              {t.s3}
             </Step>
           </div>
         </section>
 
         <section id="seguridad" className="lsection">
-          <h2>Qué garantiza el contrato</h2>
-          <p className="muted">
-            Son invariantes del validador, no promesas de la interfaz. Incluye
-            71 pruebas automatizadas contra distintos intentos de alterar pagos,
-            más un recorrido de punta a punta en un devnet. Todavía no tiene una
-            auditoría formal externa.
-          </p>
+          <h2>{t.secH}</h2>
+          <p className="muted">{t.secP}</p>
           <div className="lsteps">
-            <Step title="Nunca paga de más">
-              Solo se puede retirar lo devengado hasta el inicio del rango de
-              validez de la transacción, con redondeo hacia abajo. El contrato
-              no confía en el reloj de nadie.
-            </Step>
-            <Step title="No se cobra dos veces">
-              Cada cobro reescribe el estado del stream: lo retirado solo sube y
-              el resto queda bloqueado con el valor exacto. Una transacción no
-              puede tocar dos streams.
-            </Step>
-            <Step title="La pausa no retiene sueldos">
-              La pausa solo frena la creación de streams nuevos. Cobrar y
-              cancelar no leen la configuración: funcionan siempre, aunque el
-              protocolo esté en pausa.
-            </Step>
-            <Step title="Solo el dueño de cada rol firma">
-              Cobra solo el trabajador, cancela solo la empresa. Un stream falso
-              sin el NFT no se puede gastar como si fuera real.
-            </Step>
-            <Step title="Cambios con aviso">
-              Pausa y comisión se anuncian primero y se aplican después de un
-              time-lock (24 h en redes públicas). La comisión tiene un tope fijo
-              en el script.
-            </Step>
-            <Step title="Todo es verificable">
+            <Step title={t.g1t}>{t.g1}</Step>
+            <Step title={t.g2t}>{t.g2}</Step>
+            <Step title={t.g3t}>{t.g3}</Step>
+            <Step title={t.g4t}>{t.g4}</Step>
+            <Step title={t.g5t}>{t.g5}</Step>
+            <Step title={t.g6t}>
               {live && !SIM ? (
                 <>
-                  Contrato:{" "}
-                  <code title={live.scriptAddress}>
-                    {shortAddr(live.scriptAddress)}
-                  </code>
-                  .
-                  {live.created != null &&
-                    ` ${live.created} streams creados en ${NET_NAME}.`}
+                  {t.contract}:{" "}
+                  {explorerHref ? (
+                    <a
+                      className="link"
+                      href={explorerHref}
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      <code title={live.scriptAddress}>
+                        {shortAddr(live.scriptAddress)}
+                      </code>
+                    </a>
+                  ) : (
+                    <code title={live.scriptAddress}>
+                      {shortAddr(live.scriptAddress)}
+                    </code>
+                  )}
+                  .{live.created != null && t.createdN(live.created)}
                 </>
               ) : (
                 <>
-                  El código del contrato, las pruebas y la especificación son
-                  públicos en{" "}
+                  {t.code}{" "}
                   <a
                     className="link"
                     href="https://github.com/isoale/hackaMarcos"
@@ -369,163 +709,140 @@ export function Landing({
                   >
                     GitHub
                   </a>
-                  . La dirección del contrato aparece acá apenas esté publicado
-                  en {SIM ? "Cardano Preprod" : NET_NAME}.
+                  .
                 </>
               )}
             </Step>
           </div>
+          <details className="ltech">
+            <summary>{t.techH}</summary>
+            <p className="small muted">{t.tech(fee)}</p>
+          </details>
         </section>
 
         <section id="preguntas" className="lsection">
-          <h2>Preguntas que van a hacer</h2>
+          <h2>{t.faqH}</h2>
           <div className="faq">
             <details>
-              <summary>¿Qué pasa si la empresa cancela el stream?</summary>
-              <p>
-                La cancelación paga al trabajador todo lo devengado hasta ese
-                momento, en la misma transacción, y devuelve a la empresa lo que
-                faltaba devengar más el depósito. La empresa no puede fechar la
-                cancelación hacia atrás para pagar menos.
-              </p>
+              <summary>{t.q1}</summary>
+              <p>{t.a1}</p>
             </details>
             <details>
-              <summary>¿Se puede cobrar dos veces lo mismo?</summary>
-              <p>
-                No. El stream guarda cuánto se retiró y el contrato exige que
-                ese número solo suba, que el resto quede bloqueado con el valor
-                exacto y que cada transacción toque un solo stream.
-              </p>
+              <summary>{t.q2}</summary>
+              <p>{t.a2}</p>
             </details>
             <details>
-              <summary>¿Qué pasa si el protocolo se pausa?</summary>
-              <p>
-                No se pueden abrir streams nuevos. Los que ya existen siguen
-                corriendo: el trabajador cobra lo ganado y la empresa puede
-                cancelar. Ni el admin puede congelar sueldos ya devengados.
-              </p>
+              <summary>{t.q3}</summary>
+              <p>{t.a3}</p>
             </details>
             <details>
-              <summary>¿Cuánto cuesta?</summary>
-              <p>
-                Una comisión única al crear el stream ({fee}, con tope fijo en
-                el contrato) más el costo de red de cada transacción. Cobrar no
-                paga comisión. La empresa deja un depósito chico (unos 3 ADA)
-                que vuelve cuando el stream se cierra.
-              </p>
+              <summary>{t.q4}</summary>
+              <p>{t.a4(fee)}</p>
             </details>
             <details>
-              <summary>¿Necesito una cuenta?</summary>
-              <p>
-                No hay usuario ni contraseña: la identidad es tu wallet y los
-                permisos salen de la cadena.
-                {SIM
-                  ? " Mientras tanto, la demo simulada trae billeteras de prueba para empresa, trabajador y admin."
-                  : NETWORK === "devnet"
-                    ? " En el devnet local la app trae billeteras de prueba para empresa, trabajador y admin."
-                    : " Funciona con wallets CIP-30 como Lace o Eternl."}
-              </p>
+              <summary>{t.q5}</summary>
+              <p>{t.a5}</p>
             </details>
             <details>
-              <summary>¿Esto ya está corriendo en Cardano?</summary>
-              <p>
-                {SIM
-                  ? DEMO_ON_DEMAND
-                    ? "Sí, en Cardano Preprod. Esta página es la demo simulada (sin blockchain); la app real está en la misma dirección sin «?demo»."
-                    : "Todavía no: el contrato está listo y probado, y se publica en Cardano Preprod en breve. Mientras tanto, la app corre como demo simulada en tu navegador, con las mismas reglas del contrato."
-                  : `Sí: esta página lee los streams reales de ${NETWORK} ahora mismo. Cada número de arriba sale de la cadena, no de una base de datos.`}
-              </p>
+              <summary>{t.q6}</summary>
+              <p>{t.a6}</p>
             </details>
           </div>
         </section>
 
         <section className="lsection lcta">
-          <h2>Conectá la wallet y abrí el primero</h2>
-          <p className="muted">
-            {SIM
-              ? DEMO_ON_DEMAND
-                ? "Estás en la demo simulada: sin blockchain ni firmas reales. En la app real, los streams son reales y los firma tu wallet."
-                : "Probalo en la demo simulada: sin blockchain ni firmas reales. Cuando el contrato esté en preprod, los streams van a ser reales y firmados por tu wallet."
-              : "Streams reales, firmados por tu wallet. La empresa puede cancelar cuando quiera y el trabajador cobra cuando quiere."}
-          </p>
-          <div className="row">
-            <a href="#/app" className="btn-primary big">
-              Abrir la app
-            </a>
-            {DEMO_ON_DEMAND && !SIM && (
-              <a href="/?demo#/app" className="btn-ghost big btn-a">
-                Probar la demo simulada
-              </a>
-            )}
-            {NETWORK !== "devnet" && availableCip30().length === 0 && (
-              <>
+          <h2>{t.endH}</h2>
+          <p className="muted">{t.endP}</p>
+          {ctas(true)}
+          {HAS_REAL &&
+            NETWORK !== "devnet" &&
+            availableCip30().length === 0 && (
+              <p className="small">
                 <a
                   className="link"
                   href="https://www.lace.io/"
                   target="_blank"
                   rel="noreferrer"
                 >
-                  Descargar Lace
+                  {t.getLace}
                 </a>
+                {" · "}
                 <a
                   className="link"
                   href="https://eternl.io/"
                   target="_blank"
                   rel="noreferrer"
                 >
-                  Descargar Eternl
+                  {t.getEternl}
                 </a>
-              </>
+              </p>
             )}
-          </div>
         </section>
       </main>
       <footer className="lfoot small muted">
-        Caudal · Cardano DevX Hackathon · {NET_NAME}
+        {t.foot} · {NET_HUMAN}
       </footer>
     </div>
   );
 }
 
-function FeaturedStream({ stream, now }: { stream: Stream; now: number }) {
+function FeaturedStream({
+  stream,
+  now,
+  t,
+  lang,
+  explorer,
+}: {
+  stream: Stream;
+  now: number;
+  t: Texts;
+  lang: Lang;
+  explorer: string | null;
+}) {
   const d = stream.datum;
   const earned = accrued(d.total, d.start, d.end, now);
   const available = earned - d.withdrawn;
   const pct = Number((earned * 1000n) / d.total) / 10;
   const days = Math.max(0, Math.ceil((d.end - now) / 86_400_000));
   const mins = Math.max(0, Math.ceil((d.end - now) / 60_000));
+  void lang;
   return (
     <div>
       <div className="lcard-head">
         <div>
-          <b>{SIM ? "Stream de ejemplo" : "Stream en vivo"}</b>
+          <b>{t.liveTitle}</b>
           <div className="small muted">
-            #{stream.id.slice(0, 6)} · solo puede cobrarlo el trabajador, desde
-            su wallet
+            #{stream.id.slice(0, 6)} · {t.onlyWorker}
           </div>
         </div>
-        <span className="chip chip-live">devengando</span>
+        <span className="chip chip-live">{t.accruing}</span>
       </div>
-      <div className="small muted">Disponible ahora</div>
+      <div className="small muted">{t.availableNow}</div>
       <div className="lbig">
         {formatAda(available, 4)} <span>ADA</span>
       </div>
       <div className="small muted">
-        de {formatAda(d.total, 2)} ADA · termina en{" "}
-        {days >= 2 ? `${days} días` : `${mins} min`}
+        {t.of(formatAda(d.total, 2), days >= 2 ? t.days(days) : t.mins(mins))}
       </div>
       <div className="bar">
         <i className="bar-fill" style={{ width: `${pct}%` }} />
       </div>
       <div className="lcard-row">
         <div>
-          <div className="small muted">Cobrado</div>
+          <div className="small muted">{t.claimed}</div>
           <b>{formatAda(d.withdrawn, 4)} ADA</b>
         </div>
-        <span className="lreadonly" title="Esta tarjeta solo muestra datos">
-          Solo lectura
+        <span className="lreadonly" title={t.readOnlyTitle}>
+          {t.readOnly}
         </span>
       </div>
+      {explorer && (
+        <p className="small lcard-x">
+          <a className="link" href={explorer} target="_blank" rel="noreferrer">
+            {t.viewTx}
+          </a>
+        </p>
+      )}
     </div>
   );
 }
