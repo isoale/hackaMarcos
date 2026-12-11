@@ -1,5 +1,4 @@
 # Caudal: tu sueldo fluye por segundo
-
 **Caudal** es payroll en streaming sobre Cardano. Un empleador deposita el sueldo
 una vez y ese dinero "fluye" al trabajador segundo a segundo. El trabajador cobra
 lo acumulado cuando quiere, sin esperar a fin de mes, y el empleador puede cortar
@@ -45,6 +44,10 @@ Admin ──(propone + aplica)──▶ Settings: { pausa, comisión }   ◀─�
 
 La especificación completa, con invariantes y límites conocidos, está en
 [`spec/caudal.md`](spec/caudal.md).
+
+**Documentación:** [guía de uso](docs/guia.md) · [seguridad](docs/seguridad.md)
+(qué puede y qué no la clave admin, invariantes, revisión interna) ·
+[preguntas frecuentes](docs/faq.md) · [evidencia de pruebas](docs/test-evidence.md).
 
 ## Probarlo en tu PC (devnet local)
 
@@ -115,6 +118,27 @@ frases semilla en ninguna web:
 
 Sin wallet: https://hackamarcos-frontend.vercel.app/?demo hace el mismo
 recorrido con billeteras demo, simulado en el navegador (sin blockchain).
+
+### Prueba real en Preprod (11-dic-2026)
+
+Un ciclo completo hecho con la CLI de este repo (`off-chain/`), empresa = billetera
+admin, trabajador = otra billetera de prueba. Cada link abre la transacción en
+el explorador:
+
+| Paso | Qué pasó | Transacción |
+| --- | --- | --- |
+| Crear | La empresa abre un pago de 20 ADA por 15 minutos (+ comisión 1 ADA + depósito 3 ADA) | [`b234cae6…cbd469`](https://preprod.cardanoscan.io/transaction/b234cae6c33537aaf0ec2eba375b4f83be0b87a56484a205273dac86e4cbd469) |
+| Cobrar | El trabajador retira 2,533333 ADA devengados; el pago sigue con el resto | [`eaced59f…7fa06d`](https://preprod.cardanoscan.io/transaction/eaced59f0e596910b37d1f76355cc17a8de412368200f20fe0052f0f7a7fa06d) |
+| Cancelar | La empresa cancela: el trabajador recibe 3,377778 ADA más ganados, el resto y el depósito vuelven y el NFT del pago se quema | [`b1ed7c63…f8dc96`](https://preprod.cardanoscan.io/transaction/b1ed7c63e2cea730611b75d88628afe5cff084c6df5565257fb1c9f3a4f8dc96) |
+
+Para repetirlo desde la terminal (con `MNEMONIC` en `off-chain/.env.local`):
+
+```bash
+cd off-chain
+npx tsx src/cli.ts stream create <direccion_trabajador> 20 15   # empresa
+npx tsx src/cli.ts stream claim <id>                            # con la frase del trabajador
+npx tsx src/cli.ts stream cancel <id>                           # empresa
+```
 
 ## Build y tests
 

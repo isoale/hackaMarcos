@@ -225,9 +225,12 @@ Each invariant has negative tests in `caudal.ak` (`create_fails_*`,
   immediately). That is the sender's choice and costs only the sender.
 - Anyone can send funds to the script address without the NFT; such UTxOs are
   locked forever. They cannot affect real streams.
-- The DAO-governed Settings authority is a drop-in change (a script credential
-  as the Settings propose/apply authority) and is not part of the stream
-  validator.
+- Settings has a single key authority today. A multi-signature or DAO
+  authority needs no change to the stream validator's code (the
+  contracts-library accepts a script credential), but the authorities are
+  Settings parameters: changing them means launching a new Settings, which
+  yields new stream addresses (a redeploy). Existing streams stay at the old
+  address until they close.
 
 ## 8. Security review (December 2026)
 

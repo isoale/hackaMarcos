@@ -4,21 +4,93 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Caudal · pagos que fluyen por segundo</title>
+    <meta
+      name="description"
+      content="Caudal: sueldos que fluyen por segundo sobre Cardano. La empresa deposita una vez, el trabajador cobra lo ganado cuando quiere y, si la empresa cancela, cobra lo trabajado. Contrato en Aiken, en vivo en Cardano Preprod."
+    />
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content="Caudal · el sueldo se suelta segundo a segundo" />
+    <meta
+      property="og:description"
+      content="Pagos en streaming sobre Cardano: la empresa deposita una vez, el trabajador cobra lo ganado cuando quiere. Contrato en Aiken, en vivo en Preprod."
+    />
+    <meta property="og:url" content="https://hackamarcos-frontend.vercel.app/" />
+    <meta name="twitter:card" content="summary" />
+    <meta name="theme-color" content="#0f6e5c" />
+    <style>
+      /* Static first paint: readable before (and without) JavaScript. */
+      #static { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; color: #0d1b2a; max-width: 880px; margin: 0 auto; padding: 48px 22px 64px; line-height: 1.55; }
+      #static h1 { font-size: clamp(32px, 6vw, 52px); line-height: 1.08; margin: 8px 0 16px; }
+      #static h2 { margin: 36px 0 8px; font-size: 22px; }
+      #static .eyebrow { color: #566672; margin: 0; }
+      #static .lead { font-size: 18px; color: #2b3b48; }
+      #static a { color: #0f6e5c; font-weight: 600; }
+      #static .cta { display: inline-block; background: #0f6e5c; color: #fff; padding: 12px 20px; border-radius: 12px; text-decoration: none; margin: 6px 10px 6px 0; }
+      #static .cta.alt { background: #fff; color: #0d1b2a; border: 1px solid #cfdcd8; }
+      #static li { margin: 6px 0; }
+      #static .muted { color: #566672; font-size: 14px; }
+    </style>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <!-- Replaced by the app when JavaScript runs. Keep it short and true. -->
+      <main id="static">
+        <p class="eyebrow">Sueldos que fluyen por segundo, sobre Cardano</p>
+        <h1>El sueldo se suelta segundo a segundo.</h1>
+        <p class="lead">
+          La empresa deposita el sueldo una sola vez y se libera solo, segundo a
+          segundo. El trabajador ve cuánto ganó y lo cobra cuando quiere, sin
+          esperar a fin de mes. Si la empresa cancela, el trabajador se queda con
+          lo trabajado y el resto vuelve.
+        </p>
+        <p>
+          <a class="cta" href="/#/app">Abrir la app en Cardano Preprod</a>
+          <a class="cta alt" href="/?demo#/app">Probar la demo (sin wallet)</a>
+        </p>
+        <h2>Cómo funciona</h2>
+        <ol>
+          <li><b>La empresa abre el pago:</b> deposita el sueldo del período en un contrato. La plata ya no está en la wallet de nadie.</li>
+          <li><b>El saldo se devenga solo:</b> el contrato calcula cuánto corresponde por segundo, sin que nadie firme nada.</li>
+          <li><b>El trabajador cobra cuando quiere:</b> retira lo disponible y el pago sigue con el resto. Si la empresa cancela, cobra lo trabajado y el sobrante vuelve.</li>
+        </ol>
+        <h2>Qué garantiza el contrato</h2>
+        <ul>
+          <li>Nunca paga de más ni deja cobrar dos veces lo mismo.</li>
+          <li>La pausa de emergencia solo frena pagos nuevos: cobrar y cancelar funcionan siempre.</li>
+          <li>Una sola clave de administración, con límites: puede pausar pagos nuevos y cambiar la comisión (tope fijo 1 %, cada cambio se anuncia 24 h antes) y no puede mover los fondos de ningún pago.</li>
+        </ul>
+        <p class="muted">
+          Contrato en Aiken (Plutus V3) con 71 pruebas automatizadas, en vivo en
+          Cardano Preprod (red de prueba, el ADA no tiene valor). Código, pruebas
+          y documentación en
+          <a href="https://github.com/isoale/hackaMarcos">GitHub</a>.
+        </p>
+        <noscript>
+          <p class="muted">
+            La app necesita JavaScript para conectar tu wallet y leer la cadena.
+            Activalo para ver los pagos en vivo.
+          </p>
+        </noscript>
+      </main>
+    </div>
     <script>
-      // If the app bundle fails before React renders, say so instead of
-      // leaving a blank page.
+      // If the app bundle fails before React renders, say so above the static
+      // page (which stays readable).
       addEventListener("error", function (e) {
         var root = document.getElementById("root");
-        if (!root || root.childElementCount) return;
-        root.innerHTML =
-          '<div style="font-family:system-ui;max-width:560px;margin:15vh auto;padding:24px;color:#0d1b2a;background:#fff;border:1px solid #dce7e4;border-radius:16px">' +
-          "<h2 style=\"margin:0 0 8px\">Caudal no pudo arrancar</h2>" +
-          "<p>Recargá la página. Si sigue igual, abrí la consola del navegador y mandanos el error.</p>" +
-          '<pre style="white-space:pre-wrap;font-size:12px;color:#9f1239"></pre></div>';
-        root.querySelector("pre").textContent = String((e && e.message) || e);
+        if (!root || !document.getElementById("static")) return;
+        if (document.getElementById("boot-error")) return;
+        var box = document.createElement("div");
+        box.id = "boot-error";
+        box.setAttribute(
+          "style",
+          "font-family:system-ui;max-width:840px;margin:16px auto 0;padding:16px 22px;color:#0d1b2a;background:#fff4f4;border:1px solid #f3c2c2;border-radius:16px"
+        );
+        box.innerHTML =
+          "<b>La app no pudo arrancar.</b> Recargá la página. Si sigue igual, abrí la consola del navegador y mandanos el error." +
+          '<pre style="white-space:pre-wrap;font-size:12px;color:#9f1239;margin:8px 0 0"></pre>';
+        box.querySelector("pre").textContent = String((e && e.message) || e);
+        root.prepend(box);
       });
     </script>
     <script type="module" src="/src/main.tsx"></script>
