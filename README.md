@@ -87,6 +87,35 @@ just -f off-chain/Justfile pause        # también: unpause, set-fee <bps>
 
 Si reiniciás el devnet, la cadena arranca de cero: corré `settings-init` de nuevo.
 
+## Probarlo en Preprod: crear → cobrar → cancelar
+
+Guion reproducible con dos cuentas de prueba, sin fondos reales y sin pegar
+frases semilla en ninguna web:
+
+1. **Wallets.** Instalá la extensión [Lace](https://www.lace.io/) o
+   [Eternl](https://eternl.io/) en Chrome, Brave o Edge. Creá dos cuentas
+   (*Empresa* y *Trabajador*) y pasá la red a **Preprod**.
+2. **tADA.** Pedí ADA de prueba para la cuenta Empresa en el
+   [faucet de Cardano](https://docs.cardano.org/cardano-testnets/tools/faucet)
+   (Preprod). La cuenta Trabajador necesita unos 5 tADA para el costo de red al
+   cobrar.
+3. **Crear.** Abrí https://hackamarcos-frontend.vercel.app → «Abrir la app en
+   Cardano Preprod» → conectá la cuenta Empresa → «+ Crear pago»: pegá la
+   dirección del Trabajador, 20 ADA, 1 hora. Revisá la pantalla previa (red,
+   monto, destinatario, comisión, depósito y costo de red) y firmá. En ~20 s
+   aparece en «Pagos en curso».
+4. **Cobrar.** Cambiá a la cuenta Trabajador en la wallet y recargá. Vas a ver
+   el saldo subir cada segundo. «Cobrar» → revisá → firmá. El pago sigue con el
+   resto.
+5. **Cancelar.** Volvé a la cuenta Empresa → en el pago, «Cancelar pago» →
+   revisá → firmá. El trabajador recibe lo ganado hasta ese momento y el resto
+   más el depósito vuelve a la empresa.
+6. **Verificar.** Cada paso tiene su transacción en
+   [Cardanoscan Preprod](https://preprod.cardanoscan.io/address/addr_test1wqn3nlszxgd9rz5r6k5wsc7pn9l0qpqkvpl57l53l472zkcr0sump).
+
+Sin wallet: https://hackamarcos-frontend.vercel.app/?demo hace el mismo
+recorrido con billeteras demo, simulado en el navegador (sin blockchain).
+
 ## Build y tests
 
 ```bash
@@ -117,18 +146,25 @@ La salida real de todas las pruebas, con el devnet obligatorio, está en
 
 ## Gobernanza: hoy y próxima etapa
 
-**Hoy:** Settings tiene una sola clave de autorización (la del admin), con un
-time-lock entre proponer y aplicar. Esa clave puede **pausar la creación de
-streams nuevos** y **cambiar la comisión** dentro del tope `max_fee_bps` del
-script. No puede tocar los fondos de ningún stream: cobrar y cancelar no leen
-Settings, y la comisión de un stream queda fija al crearlo.
+**Hoy:** Settings tiene **una sola clave** de autorización (la del admin), con
+un time-lock de 24 h entre proponer y aplicar.
 
-**Próxima etapa (no implementada):** multifirma. La contracts-library ya acepta
-como autoridad una credencial de script (patrón *withdraw-0*), así que el
-cambio no toca el validador de Caudal: basta con lanzar Settings con un script
-nativo `2 de 3` (o el DAO de la librería) como autoridad de propuesta y de
-aplicación. Falta registrar esa credencial, armar las transacciones con varias
-firmas y la UI para juntarlas.
+| La clave admin **puede** | La clave admin **no puede** |
+| --- | --- |
+| Pausar la creación de streams nuevos (y reanudarla) | Mover, congelar ni retener los fondos de ningún stream |
+| Cambiar la comisión de creación, hasta el tope `max_fee_bps` del script (1 %) | Subir la comisión por encima del 1 %, ni cambiar la de un stream ya creado |
+| Proponer cambios que todos ven en la cadena 24 h antes de que se apliquen | Aplicar un cambio sin esperar el time-lock |
+| | Impedir que el trabajador cobre o que la empresa cancele (no leen Settings) |
+
+**Próxima etapa (no implementada, no la llamamos multifirma todavía):** una
+autoridad `2 de 3`. La contracts-library ya acepta como autoridad una
+credencial de script (patrón *withdraw-0*), así que el **código** del validador
+de Caudal no cambia. Pero las autoridades son **parámetros** de Settings: cambiarlas
+implica lanzar un Settings nuevo, y como el validador de streams está
+parametrizado por la política de Settings, eso da **direcciones nuevas** (un
+redespliegue). Los streams existentes seguirían en la dirección vieja hasta
+cerrarse. Falta además registrar la credencial de script, armar las
+transacciones con varias firmas y la UI para juntarlas.
 
 ## Privacidad
 
@@ -167,6 +203,7 @@ Vite desde `off-chain/.env.local` (solo loopback): nunca se pega en la página.
 | Settings policy id | `aa191e8da85e479a80cc132f78ded52a6c593689e7354bfe755aa5e7` (time-lock de gobernanza: 24 h) |
 | Launch de Settings (tx) | [`09c9655f…3cd76`](https://preprod.cardanoscan.io/transaction/09c9655f885b879d40ada68663d2aed772d77677aee777f14055b475d9e3cd76) |
 | Stream de ejemplo (tx) | [`cf9a6bf7…9ce52`](https://preprod.cardanoscan.io/transaction/cf9a6bf793dfe54a912e5eed02f0d8d49f1d5252925a35cfa7ce030a3a89ce52) |
+| Stream de ejemplo de 30 días, siempre activo en la portada (tx) | [`790414b9…94a73`](https://preprod.cardanoscan.io/transaction/790414b9c682563eb37e41844fbc4fc228d4f0472252e1ed6b932420c8194a73) |
 | App desplegada | https://hackamarcos-frontend.vercel.app |
 
 Los valores exactos quedan en `deployments/preprod.json` al correr
