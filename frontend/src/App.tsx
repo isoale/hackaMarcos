@@ -515,6 +515,14 @@ function ReviewModal({
     req.resolve(ok);
     onClose();
   };
+  // Keyboard: Escape backs out (same as "Volver"), never signs.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") done(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  });
   return (
     <div
       className="modal-back"

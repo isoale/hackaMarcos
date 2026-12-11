@@ -940,3 +940,6 @@ code.addr { word-break: break-all; font-size: 11px; color: var(--text); }
 @media (max-width: 860px) {
   .landing .lctas a { width: 100%; box-sizing: border-box; }
 }
+@media (max-width: 480px) {
+  .lnav .lnav-cta { display: none; } /* the hero buttons are right below */
+}
