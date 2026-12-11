@@ -66,7 +66,26 @@ import {
   waitForTx,
   waitUntilChain,
 } from "./caudal";
+import { pubKeyAddress, serializeAddressObj } from "@meshsdk/core";
 import { resetDemo } from "./demo";
+import {
+  amountOf,
+  clampDays,
+  type Employee,
+  emptyPayroll,
+  importCsv,
+  loadPayroll,
+  newId,
+  type Payroll,
+  type Period,
+  PERIODS,
+  periodMs,
+  rateOf,
+  savePayroll,
+  templateCsv,
+  toCsv,
+  xlsxToCsv,
+} from "./payroll";
 import { createReviewGate } from "./review";
 import { Landing } from "./Landing";
 
@@ -513,6 +532,647 @@ function ReviewModal({
 }
 
 const fullAddr = (a: string) => <code className="addr">{a}</code>;
+
+// ------------------------------------------------------------------ payroll
+type RowState = {
+  kind: "pagando" | "listo" | "error";
+  text?: string;
+  tx?: string;
+};
+
+/** Fake but well-formed test addresses for the simulated demo's sample. */
+function sampleAddress(i: number): string {
+  let x = (0x9e3779b9 ^ Math.imul(i, 2654435761)) >>> 0;
+  let hex = "";
+  for (let k = 0; k < 28; k++) {
+    x = (Math.imul(x, 1103515245) + 12345) >>> 0;
+    hex += ((x >>> 16) & 0xff).toString(16).padStart(2, "0");
+  }
+  return serializeAddressObj(pubKeyAddress(hex), 0);
+}
+
+function samplePayroll(workerAddress?: string): Payroll {
+  const people: [string, string, number][] = [
+    ["Carlos Medina", "oficial", 5],
+    ["Lucía Fernández", "oficial", 7],
+    ["Jorge Ramírez", "medio", 5],
+    ["Marta Sosa", "medio", 3],
+    ["Diego Acosta", "ayudante", 5],
+    ["Rosa Benítez", "ayudante", 3],
+    ["Pablo Ortiz", "ayudante", 2],
+    ["Hugo Ledesma", "medio", 2],
+    ["Sofía Romero", "oficial", 3],
+    ["Raúl Giménez", "ayudante", 7],
+  ];
+  return {
+    ...emptyPayroll(),
+    employees: people.map(([name, categoryId, days], i) => ({
+      id: `s${i}`,
+      name: i === 0 && workerAddress ? "Trabajador (demo)" : name,
+      address: i === 0 && workerAddress ? workerAddress : sampleAddress(i + 1),
+      categoryId,
+      days,
+    })),
+  };
+}
+
+function downloadText(name: string, text: string) {
+  const url = URL.createObjectURL(
+    new Blob(["\uFEFF" + text], { type: "text/csv;charset=utf-8" }),
+  );
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function PayrollPage({
+  session,
+  config,
+  balance,
+  book,
+  demo,
+  disabled,
+  onContacts,
+  onMeta,
+  run,
+  note,
+}: {
+  session: Session;
+  config: Config;
+  balance: bigint | null;
+  book: Contact[];
+  demo: boolean;
+  disabled: boolean;
+  onContacts: (c: Contact[]) => void;
+  onMeta: (m: Record<string, StreamMeta>) => void;
+  run: Runner;
+  note: Noter;
+}) {
+  const [p, setP] = useState<Payroll>(
+    () => loadPayroll(session.address) ?? emptyPayroll(),
+  );
+  const [msgs, setMsgs] = useState<string[]>([]);
+  const [state, setState] = useState<Record<string, RowState>>({});
+  const [draft, setDraft] = useState({
+    name: "",
+    address: "",
+    cat: "",
+    days: "5",
+  });
+  const stop = useRef(false);
+  const file = useRef<HTMLInputElement>(null);
+
+  const update = (next: Payroll) => {
+    setP(next);
+    savePayroll(session.address, next);
+  };
+  const setEmp = (id: string, patch: Partial<Employee>) =>
+    update({
+      ...p,
+      employees: p.employees.map((e) => (e.id === id ? { ...e, ...patch } : e)),
+    });
+
+  const self = (a: string) => paymentKeyHash(a) === session.pkh;
+  const problemOf = (e: Employee) =>
+    !isValidAddress(e.address)
+      ? "dirección inválida"
+      : self(e.address)
+        ? "es tu propia wallet"
+        : amountOf(p, e) <= 0n
+          ? "monto en 0"
+          : null;
+  const weeks = PERIODS[p.period].weeks;
+  const deposit = BigInt(session.deployment.minDeposit);
+  const rows = p.employees.map((e) => {
+    const amount = amountOf(p, e);
+    const fee = minFee(creationFee(amount, config.feeBps));
+    return { e, amount, fee, problem: problemOf(e) };
+  });
+  const payable = rows.filter(
+    (r) => !r.problem && state[r.e.id]?.kind !== "listo",
+  );
+  const sum = (f: (r: (typeof rows)[number]) => bigint) =>
+    payable.reduce((a, r) => a + f(r), 0n);
+  const totalAmount = sum((r) => r.amount);
+  const totalFees = sum((r) => r.fee);
+  const totalDeposits = deposit * BigInt(payable.length);
+  const netEstimate = 600_000n * BigInt(payable.length);
+  const needed = totalAmount + totalFees + totalDeposits + netEstimate;
+  const short = balance !== null && balance < needed;
+  const done = rows.filter((r) => state[r.e.id]?.kind === "listo").length;
+
+  const onFile = async (f: File) => {
+    let text: string;
+    try {
+      text = /\.xlsx$/i.test(f.name)
+        ? await xlsxToCsv(await f.arrayBuffer())
+        : await f.text();
+    } catch (e) {
+      setMsgs([`No pude leer «${f.name}»: ${(e as Error).message}`]);
+      return;
+    }
+    const r = importCsv(text, p, isValidAddress);
+    update(r.payroll);
+    setMsgs([
+      `Importé ${r.added} empleado${r.added === 1 ? "" : "s"}.`,
+      ...r.errors,
+    ]);
+  };
+
+  const addRow = () => {
+    const address = draft.address.trim();
+    if (!isValidAddress(address)) {
+      setMsgs(["La dirección no es válida: tiene que empezar con addr_test1."]);
+      return;
+    }
+    if (p.employees.some((e) => e.address === address)) {
+      setMsgs(["Esa dirección ya está en la nómina."]);
+      return;
+    }
+    update({
+      ...p,
+      employees: [
+        ...p.employees,
+        {
+          id: newId(),
+          name: draft.name.trim() || `Empleado ${p.employees.length + 1}`,
+          address,
+          categoryId: draft.cat || p.categories[0]?.id || "",
+          days: clampDays(Number(draft.days)) || 5,
+        },
+      ],
+    });
+    setDraft({ ...draft, name: "", address: "" });
+    setMsgs([]);
+  };
+
+  const pay = () =>
+    run("Pagando la nómina", async (step) => {
+      const queue = rows.filter(
+        (r) => !r.problem && state[r.e.id]?.kind !== "listo",
+      );
+      if (queue.length === 0) return;
+      stop.current = false;
+      const ok = await reviewTx({
+        title: `Revisá la nómina: ${queue.length} pagos`,
+        confirm: `Empezar: ${queue.length} firma${queue.length === 1 ? "" : "s"}`,
+        fee: netEstimate,
+        rows: [
+          ["Período", PERIODS[p.period].label],
+          ["Empleados", String(queue.length)],
+          [
+            "Sueldos que fluyen",
+            <b key="a">{formatAda(totalAmount, 2)} ADA</b>,
+          ],
+          [
+            `Comisiones (${pct(config.feeBps)}, mín. 1 ADA c/u)`,
+            `${formatAda(totalFees, 2)} ADA`,
+          ],
+          [
+            "Depósitos reembolsables",
+            `${formatAda(totalDeposits, 2)} ADA (vuelven al cerrar cada pago)`,
+          ],
+          [
+            "Sale de tu billetera (aprox., con red)",
+            <b key="t">{formatAda(needed, 2)} ADA</b>,
+          ],
+        ],
+        note: `El contrato abre un pago por transacción (es una de sus garantías), así que tu wallet te va a pedir ${queue.length} firma${queue.length === 1 ? "" : "s"}, una por empleado. Cada pago empieza ahora y fluye de corrido durante el período: el monto ya contempla los días que trabaja cada uno. El costo de red es aproximado.`,
+      });
+      if (!ok) return;
+      let paid = 0;
+      for (const [i, r] of queue.entries()) {
+        if (stop.current) break;
+        const label = `${i + 1} de ${queue.length} · ${r.e.name}`;
+        setState((s) => ({ ...s, [r.e.id]: { kind: "pagando" } }));
+        try {
+          step(`${label}: armando`);
+          const start = Date.now();
+          const { built, id } = await session.caudal.createStream({
+            recipient: r.e.address,
+            total: r.amount,
+            start,
+            end: start + periodMs(p.period),
+          });
+          step(`${label}: firmá en tu wallet`);
+          const tx = await signAndSubmit(built);
+          onMeta(
+            saveStreamMeta(id, {
+              worker: r.e.name,
+              concept: `Nómina · ${PERIODS[p.period].label}`,
+            }),
+          );
+          if (!book.some((c) => c.address === r.e.address))
+            onContacts(saveContact({ name: r.e.name, address: r.e.address }));
+          step(`${label}: esperando confirmación`);
+          await waitForTx(session.provider, tx);
+          setState((s) => ({ ...s, [r.e.id]: { kind: "listo", tx } }));
+          paid++;
+        } catch (e) {
+          setState((s) => ({
+            ...s,
+            [r.e.id]: { kind: "error", text: friendlyError(e) },
+          }));
+          if (paid > 0)
+            note("info", `Nómina: ${paid} de ${queue.length} pagos abiertos.`);
+          throw e;
+        }
+      }
+      note(
+        "mine",
+        `Pagaste la nómina: ${paid} pago${paid === 1 ? "" : "s"} por ${PERIODS[p.period].label.toLowerCase()}`,
+      );
+    });
+
+  const catName = (id: string) =>
+    p.categories.find((c) => c.id === id)?.name ?? "—";
+
+  return (
+    <div className="payroll stack">
+      <section className="card">
+        <div className="card-head pr-head">
+          <h2>Empleados ({p.employees.length})</h2>
+          <div className="row">
+            <button className="btn-ghost" onClick={() => file.current?.click()}>
+              Importar Excel / CSV
+            </button>
+            <a
+              className="btn-ghost btn-a"
+              href="/ejemplos/nomina-constructora.xlsx"
+              download
+              title="60 empleados ficticios de La Constructora SRL, con direcciones de prueba de preprod"
+            >
+              Excel de ejemplo (60)
+            </a>
+            <button
+              className="btn-ghost"
+              onClick={() =>
+                downloadText("nomina-plantilla.csv", templateCsv())
+              }
+            >
+              Descargar plantilla
+            </button>
+            {p.employees.length > 0 && (
+              <button
+                className="btn-ghost"
+                onClick={() => downloadText("nomina.csv", toCsv(p))}
+              >
+                Exportar
+              </button>
+            )}
+            {demo && p.employees.length === 0 && (
+              <button
+                className="btn-outline"
+                onClick={() =>
+                  update(
+                    samplePayroll(
+                      book.find((c) => c.name === "Trabajador")?.address,
+                    ),
+                  )
+                }
+              >
+                Cargar ejemplo: 10 empleados
+              </button>
+            )}
+            <input
+              ref={file}
+              type="file"
+              accept=".csv,.xlsx,text/csv"
+              hidden
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                if (f) void onFile(f);
+                e.target.value = "";
+              }}
+            />
+          </div>
+        </div>
+        <div className="card-body">
+          <p className="small muted">
+            Subí tu Excel (.xlsx) o un CSV con las columnas nombre, direccion,
+            categoria, dias (por semana) y valor_dia (en ADA; si falta, usa el
+            de la categoría). Las categorías nuevas se crean solas.
+          </p>
+          {msgs.length > 0 && (
+            <div className="pr-msgs">
+              {msgs.map((m, i) => (
+                <p
+                  key={i}
+                  className={
+                    i === 0 && m.startsWith("Import")
+                      ? "hint-ok small"
+                      : "hint-err small"
+                  }
+                >
+                  {m}
+                </p>
+              ))}
+            </div>
+          )}
+
+          {p.employees.length > 0 && (
+            <div className="pr-table-wrap">
+              <table className="pr-table">
+                <thead>
+                  <tr>
+                    <th>Empleado</th>
+                    <th>Categoría</th>
+                    <th>Días/sem.</th>
+                    <th>ADA/día</th>
+                    <th className="num">A pagar</th>
+                    <th />
+                  </tr>
+                </thead>
+                <tbody>
+                  {rows.map(({ e, amount, problem }) => {
+                    const st = state[e.id];
+                    return (
+                      <tr key={e.id} className={st?.kind ?? ""}>
+                        <td>
+                          <input
+                            className="pr-name"
+                            value={e.name}
+                            onChange={(ev) =>
+                              setEmp(e.id, { name: ev.target.value })
+                            }
+                          />
+                          <code className="pr-addr" title={e.address}>
+                            {shortAddr(e.address)}
+                          </code>
+                          {problem && (
+                            <span className="hint-err small"> · {problem}</span>
+                          )}
+                        </td>
+                        <td>
+                          <select
+                            value={e.categoryId}
+                            onChange={(ev) =>
+                              setEmp(e.id, {
+                                categoryId: ev.target.value,
+                                rate: undefined,
+                              })
+                            }
+                          >
+                            {p.categories.map((c) => (
+                              <option key={c.id} value={c.id}>
+                                {c.name}
+                              </option>
+                            ))}
+                          </select>
+                        </td>
+                        <td>
+                          <select
+                            value={e.days}
+                            onChange={(ev) =>
+                              setEmp(e.id, { days: Number(ev.target.value) })
+                            }
+                          >
+                            {[1, 2, 3, 4, 5, 6, 7].map((d) => (
+                              <option key={d} value={d}>
+                                {d}
+                              </option>
+                            ))}
+                          </select>
+                        </td>
+                        <td>
+                          <input
+                            className="pr-rate"
+                            inputMode="decimal"
+                            value={String(rateOf(p, e)).replace(".", ",")}
+                            onChange={(ev) => {
+                              const v = Number(
+                                ev.target.value.replace(",", "."),
+                              );
+                              setEmp(e.id, {
+                                rate:
+                                  Number.isFinite(v) && v > 0 ? v : undefined,
+                              });
+                            }}
+                          />
+                        </td>
+                        <td className="num">
+                          <b>{formatAda(amount, 2)}</b>
+                          <span className="muted small">
+                            {" "}
+                            {e.days}×{num(rateOf(p, e), 2)}×{weeks}
+                          </span>
+                        </td>
+                        <td className="pr-state">
+                          {st?.kind === "listo" ? (
+                            <span className="hint-ok small">✓ pagado</span>
+                          ) : st?.kind === "pagando" ? (
+                            <span className="small muted">pagando…</span>
+                          ) : st?.kind === "error" ? (
+                            <span className="hint-err small" title={st.text}>
+                              falló
+                            </span>
+                          ) : (
+                            <button
+                              className="btn-icon"
+                              title={`Quitar a ${e.name} (${catName(e.categoryId)})`}
+                              disabled={disabled}
+                              onClick={() =>
+                                update({
+                                  ...p,
+                                  employees: p.employees.filter(
+                                    (x) => x.id !== e.id,
+                                  ),
+                                })
+                              }
+                            >
+                              ✕
+                            </button>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+
+          <div className="pr-add">
+            <input
+              placeholder="Nombre"
+              value={draft.name}
+              onChange={(e) => setDraft({ ...draft, name: e.target.value })}
+            />
+            <input
+              placeholder="Dirección addr_test1…"
+              value={draft.address}
+              onChange={(e) => setDraft({ ...draft, address: e.target.value })}
+            />
+            <select
+              value={draft.cat || p.categories[0]?.id}
+              onChange={(e) => setDraft({ ...draft, cat: e.target.value })}
+            >
+              {p.categories.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name}
+                </option>
+              ))}
+            </select>
+            <select
+              value={draft.days}
+              onChange={(e) => setDraft({ ...draft, days: e.target.value })}
+              title="Días por semana"
+            >
+              {[1, 2, 3, 4, 5, 6, 7].map((d) => (
+                <option key={d} value={d}>
+                  {d} día{d === 1 ? "" : "s"}
+                </option>
+              ))}
+            </select>
+            <button className="btn-outline" onClick={addRow}>
+              + Agregar
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <div className="pr-side">
+        <section className="card">
+          <div className="card-head">
+            <h2>Categorías</h2>
+          </div>
+          <div className="card-body">
+            {p.categories.map((c) => (
+              <div key={c.id} className="pr-cat">
+                <input
+                  value={c.name}
+                  onChange={(e) =>
+                    update({
+                      ...p,
+                      categories: p.categories.map((x) =>
+                        x.id === c.id ? { ...x, name: e.target.value } : x,
+                      ),
+                    })
+                  }
+                />
+                <div className="suffix">
+                  <input
+                    inputMode="decimal"
+                    value={String(c.rate).replace(".", ",")}
+                    onChange={(e) => {
+                      const v = Number(e.target.value.replace(",", "."));
+                      if (!Number.isFinite(v) || v < 0) return;
+                      update({
+                        ...p,
+                        categories: p.categories.map((x) =>
+                          x.id === c.id ? { ...x, rate: v } : x,
+                        ),
+                      });
+                    }}
+                  />
+                  <span>ADA/día</span>
+                </div>
+              </div>
+            ))}
+            <button
+              className="btn-ghost small"
+              onClick={() =>
+                update({
+                  ...p,
+                  categories: [
+                    ...p.categories,
+                    { id: newId("c"), name: "Nueva categoría", rate: 25 },
+                  ],
+                })
+              }
+            >
+              + Categoría
+            </button>
+          </div>
+        </section>
+
+        <section className="card">
+          <div className="card-head">
+            <h2>Pagar el período</h2>
+          </div>
+          <div className="card-body">
+            <label>
+              Período
+              <select
+                value={p.period}
+                onChange={(e) =>
+                  update({ ...p, period: e.target.value as Period })
+                }
+              >
+                {(Object.keys(PERIODS) as Period[]).map((k) => (
+                  <option key={k} value={k}>
+                    {PERIODS[k].label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <div className="summary">
+              <div>
+                <span>Empleados a pagar</span>
+                <b>{payable.length}</b>
+              </div>
+              <div>
+                <span>Sueldos</span>
+                <b>{formatAda(totalAmount, 2)} ADA</b>
+              </div>
+              <div>
+                <span>Comisiones</span>
+                <b>{formatAda(totalFees, 2)} ADA</b>
+              </div>
+              <div>
+                <span>Depósitos (vuelven)</span>
+                <b>{formatAda(totalDeposits, 2)} ADA</b>
+              </div>
+              <div className="total">
+                <span>Sale de tu billetera ≈</span>
+                <b>{formatAda(needed, 2)} ADA</b>
+              </div>
+            </div>
+            <p className="small muted">
+              Cada pago fluye de corrido durante el período, y el monto ya
+              contempla los días que trabaja cada uno: alguien de 3 días a 20
+              ADA cobra 60 ADA por semana, repartidos en los 7 días. Puede
+              retirar lo ganado cuando quiera.
+            </p>
+            {short && (
+              <p className="small hint-warn">
+                No te alcanza: tenés {formatAda(balance ?? 0n, 2)} ADA y
+                necesitás ≈ {formatAda(needed, 2)}.
+              </p>
+            )}
+            {done > 0 && (
+              <p className="small hint-ok">
+                {done} de {rows.length} ya pagados en esta sesión.
+              </p>
+            )}
+            <button
+              className="btn-primary big"
+              disabled={disabled || payable.length === 0 || short}
+              onClick={pay}
+            >
+              Pagar nómina ({payable.length}) →
+            </button>
+            {disabled && (
+              <button
+                className="btn-ghost small"
+                onClick={() => {
+                  stop.current = true;
+                }}
+              >
+                Detener después del pago en curso
+              </button>
+            )}
+            <p className="small muted center">
+              Una firma por empleado: el contrato abre un pago por transacción.
+            </p>
+          </div>
+        </section>
+      </div>
+    </div>
+  );
+}
 const when = (ms: number) =>
   new Date(ms).toLocaleString("es-AR", { hour12: false });
 
@@ -1265,6 +1925,11 @@ function Dashboard({
     ...(view === "employer"
       ? [
           {
+            id: "nomina" as Page,
+            label: "Nómina",
+            icon: "cal" as IconName,
+          },
+          {
             id: "personas" as Page,
             label: "Trabajadores",
             icon: "users" as IconName,
@@ -1299,6 +1964,7 @@ function Dashboard({
       setViewSel(r);
     }
     if (page === "personas" && r === "admin") setPage("resumen");
+    if (page === "nomina" && r !== "employer") setPage("resumen");
   };
 
   /** Take the person to the «Crear pago» form (as Empresa in the demo). */
@@ -1540,6 +2206,10 @@ function Dashboard({
   const titles: Record<Page, [string, string]> = {
     resumen: [`Hola, ${hello}`, helloSub],
     pagos: ["Pagos", "Los pagos en curso y los que ya terminaron."],
+    nomina: [
+      "Nómina de empleados",
+      "Cargá a todo el equipo, con sus días y su valor por día, y pagá el período entero.",
+    ],
     personas:
       view === "employer"
         ? [
@@ -1876,6 +2546,21 @@ function Dashboard({
               </section>
               {finishedBlock}
             </div>
+          )}
+
+          {page === "nomina" && session && config && (
+            <PayrollPage
+              session={session}
+              config={config}
+              balance={balance}
+              book={book}
+              demo={SIM}
+              disabled={!!busy}
+              onContacts={setContacts}
+              onMeta={setMeta}
+              run={run}
+              note={note}
+            />
           )}
 
           {page === "personas" && session && (
@@ -2241,7 +2926,7 @@ function DemoTour({
   );
 }
 
-type Page = "resumen" | "pagos" | "personas" | "historial" | "ayuda";
+type Page = "resumen" | "pagos" | "nomina" | "personas" | "historial" | "ayuda";
 
 const ICONS = {
   home: "M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z",

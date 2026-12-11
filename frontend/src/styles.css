@@ -835,3 +835,29 @@ code.addr { word-break: break-all; font-size: 11px; color: var(--text); }
 .ep-wallet .ep-found, .ep-wallet .ep-missing { margin-left: auto; font-size: 12.5px; font-weight: 600; padding: 3px 10px; border-radius: 999px; }
 .ep-wallet .ep-found { background: rgba(255, 255, 255, 0.2); color: #fff; }
 .ep-wallet .ep-missing { background: var(--panel-2); color: var(--muted); }
+
+/* ------------------------------------------------------------- payroll */
+.payroll { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 18px; align-items: start; }
+.pr-side { display: flex; flex-direction: column; gap: 18px; }
+.pr-head .row { gap: 6px; }
+.pr-table-wrap { overflow-x: auto; }
+.pr-table { width: 100%; border-collapse: collapse; font-size: 14px; }
+.pr-table th { text-align: left; font-size: 12px; color: var(--muted); font-weight: 600; padding: 6px 8px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+.pr-table td { padding: 8px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+.pr-table .num { text-align: right; white-space: nowrap; }
+.pr-table tr.listo { background: #f0faf6; }
+.pr-table tr.error { background: #fff3f4; }
+.pr-table tr.pagando { background: #fffbeb; }
+.pr-table input, .pr-table select { padding: 6px 8px; font-size: 14px; }
+.pr-name { width: 100%; min-width: 140px; border: 1px solid transparent !important; background: transparent; font-weight: 600; }
+.pr-name:hover, .pr-name:focus { border-color: var(--line) !important; background: #fff; }
+.pr-addr { display: block; font-size: 11.5px; color: var(--muted); padding-left: 9px; }
+.pr-rate { width: 70px; }
+.pr-state { width: 70px; text-align: right; }
+.pr-add { display: grid; grid-template-columns: 1fr 1.6fr 1fr 0.8fr auto; gap: 8px; padding-top: 6px; }
+.pr-cat { display: grid; grid-template-columns: 1fr 130px; gap: 8px; }
+.pr-msgs p { margin: 2px 0; }
+.payroll .summary { display: grid; gap: 6px; padding: 12px; border-radius: 12px; background: var(--panel-2); }
+.payroll .summary > div { display: flex; justify-content: space-between; font-size: 14px; }
+.payroll .summary .total { border-top: 1px solid var(--line); padding-top: 6px; margin-top: 2px; }
+@media (max-width: 1100px) { .payroll { grid-template-columns: 1fr; } .pr-add { grid-template-columns: 1fr 1fr; } }
