@@ -44,6 +44,8 @@ import {
   NET_LABEL,
   NETWORK,
   SIM,
+  type Wallet,
+  storeProof,
   type Profile,
   saveProfile,
   loadProfile,
@@ -68,6 +70,12 @@ import {
 } from "./caudal";
 import { pubKeyAddress, serializeAddressObj } from "@meshsdk/core";
 import { resetDemo } from "./demo";
+import {
+  decodeJoinCode,
+  encodeJoinCode,
+  inviteLink,
+  readInvite,
+} from "./invite";
 import {
   amountOf,
   clampDays,
@@ -229,6 +237,8 @@ export function App() {
     setAccess(a);
   };
 
+  if (route.startsWith("#/unirme"))
+    return <JoinPage provider={provider} hash={route} />;
   // The landing always renders; it shows live figures when it can.
   if (!route.startsWith("#/app"))
     return <Landing provider={provider} deployment={deployment} />;
@@ -587,12 +597,267 @@ function downloadText(name: string, text: string) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+function InviteBox({
+  link,
+  name,
+  company,
+}: {
+  link: string;
+  name?: string;
+  company: string;
+}) {
+  const [copied, setCopied] = useState(false);
+  const text = `${name ? `Hola ${name}: ` : "Hola: "}${company} te va a pagar el sueldo con Caudal, por streaming en Cardano. Abrí este link, conectá tu wallet y mandame el código que te da: ${link}`;
+  return (
+    <div className="invite-box">
+      <code className="invite-link">{link}</code>
+      <div className="row">
+        <button
+          className="btn-outline small"
+          onClick={() => {
+            void navigator.clipboard?.writeText(link).then(() => {
+              setCopied(true);
+              setTimeout(() => setCopied(false), 2000);
+            });
+          }}
+        >
+          {copied ? "¡Copiado!" : "Copiar link"}
+        </button>
+        <a
+          className="btn-outline small btn-a"
+          href={`https://wa.me/?text=${encodeURIComponent(text)}`}
+          target="_blank"
+          rel="noreferrer"
+        >
+          Enviar por WhatsApp
+        </a>
+        <a
+          className="btn-outline small btn-a"
+          href={`mailto:?subject=${encodeURIComponent(`${company}: tu sueldo con Caudal`)}&body=${encodeURIComponent(text)}`}
+        >
+          Enviar por mail
+        </a>
+      </div>
+      <p className="small muted">
+        Caudal no manda mensajes: lo enviás vos, desde tu WhatsApp o tu mail.
+      </p>
+    </div>
+  );
+}
+
+/** Where an invited employee connects their wallet and gets a signed code. */
+function JoinPage({
+  provider,
+  hash,
+}: {
+  provider: Provider | null;
+  hash: string;
+}) {
+  const inv = readInvite(hash);
+  const wallets = availableCip30();
+  const [name, setName] = useState(inv?.n ?? "");
+  const [out, setOut] = useState<{ code: string; address: string } | null>(
+    null,
+  );
+  const [err, setErr] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [copied, setCopied] = useState(false);
+
+  const sign = async (connect: () => Promise<Wallet>) => {
+    setErr(null);
+    setBusy(true);
+    try {
+      const wallet = await connect();
+      const address = await wallet.getChangeAddress();
+      const proof = await signProof(wallet, address);
+      setOut({
+        address,
+        code: encodeJoinCode({
+          i: inv?.i,
+          n: name.trim() || "Empleado",
+          proof,
+        }),
+      });
+    } catch (e) {
+      setErr(friendlyError(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const msg = out
+    ? `Hola${inv ? ` ${inv.c}` : ""}, soy ${name.trim() || "tu empleado"}. Mi código de Caudal: ${out.code}`
+    : "";
+  return (
+    <div className="enter-wrap light">
+      <main className="enter enter-public join">
+        <header className="ep-top">
+          <a className="logo" href="#top" title="Qué es Caudal">
+            Caudal
+            <svg viewBox="0 0 90 14" aria-hidden="true">
+              <path d="M2 8c10-8 20 6 30 0s20-8 30 0 18 4 26-2" />
+              <path d="M14 12c8-5 16 3 24-1" />
+            </svg>
+          </a>
+          <span className={`netpill net-${SIM ? "demo" : NETWORK}`}>
+            <i />{" "}
+            {SIM ? (
+              "DEMO · simulado"
+            ) : (
+              <>
+                Red de prueba · <b>{NET_LABEL}</b>
+              </>
+            )}
+          </span>
+        </header>
+        {!inv ? (
+          <section className="panel join-card">
+            <h1>Link inválido</h1>
+            <p className="muted">
+              Pedile a tu empresa que te mande el link de nuevo.
+            </p>
+          </section>
+        ) : (
+          <section className="panel join-card">
+            <span className="ep-kicker">Invitación</span>
+            <h1>{inv.c} te invita a cobrar con Caudal</h1>
+            <p className="lead">
+              Tu sueldo va a fluir por segundo a tu wallet y vas a poder retirar
+              lo ganado cuando quieras. Conectá tu wallet para darle tu
+              dirección a la empresa, firmada por vos.
+            </p>
+            {!out ? (
+              <>
+                <label>
+                  Tu nombre
+                  <input
+                    value={name}
+                    onChange={(e) => setName(e.target.value)}
+                  />
+                </label>
+                <div className="ep-connect">
+                  {SIM ? (
+                    <button
+                      className="btn-primary ep-big"
+                      disabled={busy || !provider}
+                      onClick={() =>
+                        void sign(() =>
+                          demoWallet(provider!, ensureDemoMnemonic("worker")),
+                        )
+                      }
+                    >
+                      Firmar con la billetera demo «Trabajador»
+                    </button>
+                  ) : wallets.length > 0 ? (
+                    wallets.map((w) => (
+                      <button
+                        key={w.id}
+                        className="btn-primary ep-big ep-wallet"
+                        disabled={busy}
+                        onClick={() => void sign(() => cip30Wallet(w.id))}
+                      >
+                        <img src={w.icon} alt="" width={22} height={22} />
+                        <span>Conectar {w.name} y firmar</span>
+                      </button>
+                    ))
+                  ) : (
+                    <>
+                      <p className="ep-note">
+                        Necesitás una wallet de Cardano en el navegador (Chrome,
+                        Brave o Edge), en la red <b>Preprod</b>.
+                      </p>
+                      <div className="ep-pair">
+                        <a
+                          className="btn-primary ep-big btn-a"
+                          href="https://www.lace.io/"
+                          target="_blank"
+                          rel="noreferrer"
+                        >
+                          Instalar Lace
+                        </a>
+                        <a
+                          className="btn-primary ep-big btn-a"
+                          href="https://eternl.io/"
+                          target="_blank"
+                          rel="noreferrer"
+                        >
+                          Instalar Eternl
+                        </a>
+                      </div>
+                    </>
+                  )}
+                </div>
+                <p className="small muted">
+                  La firma no mueve fondos ni cuesta nada: solo prueba que esa
+                  dirección es tuya. Nunca te vamos a pedir tus palabras.
+                </p>
+                {err && <p className="hint-err small">{err}</p>}
+              </>
+            ) : (
+              <>
+                <p className="hint-ok">
+                  ✓ Listo. Tu wallet {shortAddr(out.address)} quedó firmada.
+                  Mandale este código a {inv.c}:
+                </p>
+                <textarea
+                  className="join-code"
+                  readOnly
+                  value={out.code}
+                  rows={4}
+                />
+                <div className="row">
+                  <button
+                    className="btn-primary"
+                    onClick={() => {
+                      void navigator.clipboard?.writeText(out.code).then(() => {
+                        setCopied(true);
+                        setTimeout(() => setCopied(false), 2000);
+                      });
+                    }}
+                  >
+                    {copied ? "¡Copiado!" : "Copiar código"}
+                  </button>
+                  <a
+                    className="btn-outline btn-a"
+                    href={`https://wa.me/?text=${encodeURIComponent(msg)}`}
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    Enviar por WhatsApp
+                  </a>
+                  <a
+                    className="btn-outline btn-a"
+                    href={`mailto:?subject=${encodeURIComponent("Mi código de Caudal")}&body=${encodeURIComponent(msg)}`}
+                  >
+                    Enviar por mail
+                  </a>
+                </div>
+                <p className="small muted">
+                  Cuando la empresa abra tu pago, entrá a la app con esta misma
+                  wallet y andá a «Cobrar»: vas a ver tu saldo subir cada
+                  segundo.
+                </p>
+                <a className="link" href={SIM ? "/?demo#/app" : "/#/app"}>
+                  Ir a la app →
+                </a>
+              </>
+            )}
+          </section>
+        )}
+      </main>
+    </div>
+  );
+}
+
 function PayrollPage({
   session,
   config,
   balance,
   book,
   demo,
+  company,
+  isVerified,
+  onProof,
   disabled,
   onContacts,
   onMeta,
@@ -604,6 +869,9 @@ function PayrollPage({
   balance: bigint | null;
   book: Contact[];
   demo: boolean;
+  company: string;
+  isVerified: (address: string) => boolean;
+  onProof: () => void;
   disabled: boolean;
   onContacts: (c: Contact[]) => void;
   onMeta: (m: Record<string, StreamMeta>) => void;
@@ -623,6 +891,61 @@ function PayrollPage({
   });
   const stop = useRef(false);
   const file = useRef<HTMLInputElement>(null);
+  const [inviteFor, setInviteFor] = useState<string | null>(null);
+  const [code, setCode] = useState("");
+
+  const acceptCode = async () => {
+    const c = decodeJoinCode(code);
+    if (!c) {
+      setMsgs(["Ese texto no es un código de Caudal (empieza con CAUDAL1.)."]);
+      return;
+    }
+    const a = c.proof.address;
+    if (!isValidAddress(a) || !(await verifyProof(c.proof, a))) {
+      setMsgs([
+        "La firma del código no es válida: no lo cargué. Pedile que lo genere de nuevo desde su link.",
+      ]);
+      return;
+    }
+    if (self(a)) {
+      setMsgs([
+        "Ese código es de tu propia wallet: no podés pagarte a vos mismo.",
+      ]);
+      return;
+    }
+    const other = p.employees.find((e) => e.address === a && e.id !== c.i);
+    if (other) {
+      setMsgs([`Esa dirección ya es de ${other.name} en la nómina.`]);
+      return;
+    }
+    storeProof(c.proof);
+    onProof();
+    const row = c.i ? p.employees.find((e) => e.id === c.i) : undefined;
+    if (row) {
+      setEmp(row.id, { address: a });
+      setMsgs([
+        `Listo: registré la wallet de ${row.name} (firma verificada ✓).`,
+      ]);
+    } else {
+      update({
+        ...p,
+        employees: [
+          ...p.employees,
+          {
+            id: newId(),
+            name: c.n || `Empleado ${p.employees.length + 1}`,
+            address: a,
+            categoryId: p.categories[0]?.id ?? "",
+            days: 5,
+          },
+        ],
+      });
+      setMsgs([
+        `Listo: agregué a ${c.n} con su wallet verificada ✓. Revisá su categoría y sus días.`,
+      ]);
+    }
+    setCode("");
+  };
 
   const update = (next: Payroll) => {
     setP(next);
@@ -636,13 +959,15 @@ function PayrollPage({
 
   const self = (a: string) => paymentKeyHash(a) === session.pkh;
   const problemOf = (e: Employee) =>
-    !isValidAddress(e.address)
-      ? "dirección inválida"
-      : self(e.address)
-        ? "es tu propia wallet"
-        : amountOf(p, e) <= 0n
-          ? "monto en 0"
-          : null;
+    !e.address
+      ? "esperando su wallet"
+      : !isValidAddress(e.address)
+        ? "dirección inválida"
+        : self(e.address)
+          ? "es tu propia wallet"
+          : amountOf(p, e) <= 0n
+            ? "monto en 0"
+            : null;
   const weeks = PERIODS[p.period].weeks;
   const deposit = BigInt(session.deployment.minDeposit);
   const rows = p.employees.map((e) => {
@@ -683,11 +1008,11 @@ function PayrollPage({
 
   const addRow = () => {
     const address = draft.address.trim();
-    if (!isValidAddress(address)) {
+    if (address && !isValidAddress(address)) {
       setMsgs(["La dirección no es válida: tiene que empezar con addr_test1."]);
       return;
     }
-    if (p.employees.some((e) => e.address === address)) {
+    if (address && p.employees.some((e) => e.address === address)) {
       setMsgs(["Esa dirección ya está en la nómina."]);
       return;
     }
@@ -705,7 +1030,13 @@ function PayrollPage({
       ],
     });
     setDraft({ ...draft, name: "", address: "" });
-    setMsgs([]);
+    setMsgs(
+      address
+        ? []
+        : [
+            "Lo agregué sin wallet: tocá «Invitar» en su fila y mandale el link.",
+          ],
+    );
   };
 
   const pay = () =>
@@ -855,13 +1186,49 @@ function PayrollPage({
             categoria, dias (por semana) y valor_dia (en ADA; si falta, usa el
             de la categoría). Las categorías nuevas se crean solas.
           </p>
+          <div className="pr-join">
+            <div>
+              <b>Sumá empleados con un link</b>
+              <span className="small muted">
+                Cada empleado abre el link, conecta su wallet y te manda un
+                código firmado. Lo pegás acá: la dirección se carga sola y
+                verificada, sin copiar direcciones a mano.
+              </span>
+            </div>
+            <button
+              className="btn-ghost"
+              onClick={() => setInviteFor(inviteFor === "*" ? null : "*")}
+            >
+              Link general
+            </button>
+          </div>
+          {inviteFor === "*" && (
+            <InviteBox
+              link={inviteLink({ c: company }, demo)}
+              company={company}
+            />
+          )}
+          <div className="pr-code">
+            <input
+              placeholder="Pegá acá el código que te mandó el empleado (CAUDAL1.…)"
+              value={code}
+              onChange={(e) => setCode(e.target.value)}
+            />
+            <button
+              className="btn-outline"
+              disabled={!code.trim()}
+              onClick={() => void acceptCode()}
+            >
+              Cargar código
+            </button>
+          </div>
           {msgs.length > 0 && (
             <div className="pr-msgs">
               {msgs.map((m, i) => (
                 <p
                   key={i}
                   className={
-                    i === 0 && m.startsWith("Import")
+                    i === 0 && /^(Import|Listo|Lo agregué)/.test(m)
                       ? "hint-ok small"
                       : "hint-err small"
                   }
@@ -898,11 +1265,42 @@ function PayrollPage({
                               setEmp(e.id, { name: ev.target.value })
                             }
                           />
-                          <code className="pr-addr" title={e.address}>
-                            {shortAddr(e.address)}
-                          </code>
-                          {problem && (
-                            <span className="hint-err small"> · {problem}</span>
+                          <span className="pr-addr">
+                            {e.address ? (
+                              <code title={e.address}>
+                                {shortAddr(e.address)}
+                              </code>
+                            ) : null}
+                            {e.address && isVerified(e.address) ? (
+                              <span className="pr-ok"> ✓ registrado</span>
+                            ) : (
+                              <button
+                                className="pr-invite"
+                                onClick={() =>
+                                  setInviteFor(inviteFor === e.id ? null : e.id)
+                                }
+                              >
+                                {e.address
+                                  ? "pedir verificación"
+                                  : "⏳ pendiente · Invitar"}
+                              </button>
+                            )}
+                            {problem && e.address && (
+                              <span className="hint-err small">
+                                {" "}
+                                · {problem}
+                              </span>
+                            )}
+                          </span>
+                          {inviteFor === e.id && (
+                            <InviteBox
+                              link={inviteLink(
+                                { c: company, n: e.name, i: e.id },
+                                demo,
+                              )}
+                              name={e.name}
+                              company={company}
+                            />
                           )}
                         </td>
                         <td>
@@ -1001,7 +1399,7 @@ function PayrollPage({
               onChange={(e) => setDraft({ ...draft, name: e.target.value })}
             />
             <input
-              placeholder="Dirección addr_test1…"
+              placeholder="Dirección addr_test1… (o vacío e invitalo)"
               value={draft.address}
               onChange={(e) => setDraft({ ...draft, address: e.target.value })}
             />
@@ -2555,6 +2953,9 @@ function Dashboard({
               balance={balance}
               book={book}
               demo={SIM}
+              company={profile.name || "Tu empresa"}
+              isVerified={isVerified}
+              onProof={() => setProofs(loadProofs())}
               disabled={!!busy}
               onContacts={setContacts}
               onMeta={setMeta}

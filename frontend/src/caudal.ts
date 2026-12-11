@@ -408,6 +408,13 @@ export async function signProof(
   return proof;
 }
 
+/** Keep a proof someone else signed (e.g. pasted from a payroll invite code). */
+export function storeProof(proof: Proof) {
+  const all = loadProofs();
+  all[proof.address] = proof;
+  localStorage.setItem(PROOFS_KEY, JSON.stringify(all));
+}
+
 /** True when `proof` is a valid signature of the expected message by `address`'s key. */
 export async function verifyProof(
   proof: Proof | undefined,
