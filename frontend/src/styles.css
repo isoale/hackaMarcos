@@ -761,3 +761,23 @@ code.addr { word-break: break-all; font-size: 11px; color: var(--text); }
 .light .cta-create { font-size: 16px; padding: 12px 22px; border-radius: 12px; white-space: nowrap; }
 @keyframes caudal-flash { 0% { box-shadow: 0 0 0 0 rgba(15, 110, 92, 0.55); } 100% { box-shadow: 0 0 0 14px rgba(15, 110, 92, 0); } }
 #crear-pago.flash > * { animation: caudal-flash 1.2s ease-out 2; border-radius: 16px; }
+
+/* ---------------------------------------------- first steps, funding, menu */
+.light .first-steps { margin: 12px 0; padding: 0; overflow: hidden; }
+.light .first-head { width: 100%; display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 14px 18px; background: #ecf8f5; border: 0; color: var(--text); cursor: pointer; text-align: left; font-size: 15px; }
+.light .first-steps ol { margin: 0; padding: 12px 18px 4px 38px; display: flex; flex-direction: column; gap: 8px; }
+.light .first-steps li { line-height: 1.45; }
+.light .first-steps > p { padding: 0 18px 14px; margin: 4px 0 0; }
+.light .first-steps .ok { color: #0f6e5c; }
+.light .fund-card { border-color: #f1d3a1; background: #fffaf0; }
+.light .fund-card h3 { margin: 0 0 6px; font-size: 16px; }
+.light .fund-card .row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+.usermenu { position: relative; }
+.usermenu .avatar { border: 0; cursor: pointer; }
+.usermenu .avatar:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.usermenu-pop { position: absolute; right: 0; top: calc(100% + 8px); z-index: 20; min-width: 250px; background: #fff; color: #0d1b2a; border: 1px solid #d9e6e2; border-radius: 14px; box-shadow: 0 18px 40px -18px rgba(13, 27, 42, 0.35); padding: 6px; display: flex; flex-direction: column; }
+.usermenu-head { display: flex; flex-direction: column; gap: 2px; padding: 8px 10px 10px; border-bottom: 1px solid #e6efec; margin-bottom: 4px; }
+.usermenu-head code { font-size: 12px; color: #4b5d6b; }
+.usermenu-pop [role="menuitem"] { display: block; text-align: left; background: none; border: 0; padding: 9px 10px; border-radius: 8px; color: inherit; text-decoration: none; font-size: 14px; cursor: pointer; }
+.usermenu-pop [role="menuitem"]:hover { background: #f0f7f5; }
+.usermenu-pop .danger { color: #be123c; border-top: 1px solid #e6efec; margin-top: 4px; border-radius: 0 0 8px 8px; }

@@ -254,8 +254,21 @@ export async function demoWallet(
   return wallet;
 }
 
+export const FAUCET_URL =
+  "https://docs.cardano.org/cardano-testnets/tools/faucet";
+
+/**
+ * Connect a CIP-30 wallet, refusing one on the wrong network: a wallet left on
+ * Mainnet would otherwise connect to a test-network app.
+ */
 export async function cip30Wallet(name: string): Promise<BrowserWallet> {
-  return BrowserWallet.enable(name);
+  const wallet = await BrowserWallet.enable(name);
+  const id = await wallet.getNetworkId();
+  if (id !== 0)
+    throw new Error(
+      "WRONG_NETWORK: tu wallet está en Mainnet y esta app usa la red de prueba Preprod. En Lace: ⚙ Configuración → Red → Preprod. Después recargá esta página y conectá de nuevo.",
+    );
+  return wallet;
 }
 
 export function availableCip30() {
@@ -424,6 +437,7 @@ export function friendlyError(e: unknown): string {
   const raw = String(
     (e as Error)?.message ?? (e as { info?: string })?.info ?? e,
   );
+  if (raw.startsWith("WRONG_NETWORK: ")) return raw.slice(15);
   if (/No UTxOs found in wallet|collateral/i.test(raw))
     return NETWORK === "devnet"
       ? "Tu billetera no tiene ADA todavía. Tocá «+ Fondear» arriba a la derecha y probá de nuevo."

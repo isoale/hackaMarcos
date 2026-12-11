@@ -44,6 +44,7 @@ import {
   NET_LABEL,
   NETWORK,
   SIM,
+  FAUCET_URL,
   DEMO_ON_DEMAND,
   pct,
   num,
@@ -275,6 +276,9 @@ function Enter({ onEnter }: { onEnter: (a: Access) => void }) {
           firmar; tus claves nunca salen de la wallet.
         </p>
         <NetworkBanner />
+        {!SIM && NETWORK === "preprod" && (
+          <FirstSteps hasWallet={wallets.length > 0} />
+        )}
 
         <div className="enter-grid">
           <section className="panel enter-panel">
@@ -1421,6 +1425,9 @@ function Dashboard({
   const sideColumn = (
     <>
       {tour}
+      {!demo && session && balance === 0n && (
+        <FundCard address={session.address} />
+      )}
       {!session && (
         <section className="card">
           <div className="card-body">
@@ -1667,35 +1674,8 @@ function Dashboard({
                 : `en vivo · hace ${syncedAgo} s`}
           </span>
           <div className="top-right">
-            {SIM ? (
-              <button
-                className="btn-ghost small"
-                onClick={() => {
-                  if (
-                    confirm(
-                      "¿Reiniciar la demo? Se borran los pagos simulados.",
-                    )
-                  )
-                    resetDemo();
-                }}
-                title="Vuelve la demo a cero"
-              >
-                Reiniciar demo
-              </button>
-            ) : (
-              <span className="built-on">Construido en Cardano</span>
-            )}
-            <button
-              className={`btn-icon ${browserAlerts ? "on" : ""}`}
-              onClick={toggleBrowserAlerts}
-              title={
-                browserAlerts
-                  ? "Avisos del navegador activados. Clic para apagar."
-                  : "Activar avisos del navegador cuando la pestaña está en segundo plano"
-              }
-            >
-              <Icon name="bell" size={18} />
-            </button>
+            {!SIM && <span className="built-on">Construido en Cardano</span>}
+
             {session && NETWORK === "devnet" && (
               <button
                 className={balance === 0n ? "btn-primary pulse" : "btn-outline"}
@@ -1715,19 +1695,16 @@ function Dashboard({
                 </b>
               </div>
             )}
-            <button
-              className="btn-outline"
-              onClick={onExit}
-              title="Desconectar y elegir otra wallet"
-            >
-              Salir
-            </button>
-            <span
-              className="avatar"
-              title={demo ? "Billetera demo" : "Tu wallet"}
-            >
-              {hello[0]}
-            </span>
+            <UserMenu
+              initial={hello[0]}
+              label={demo ? `Billetera demo · ${hello}` : "Tu wallet"}
+              address={session?.address}
+              balance={balance}
+              alerts={browserAlerts}
+              onAlerts={toggleBrowserAlerts}
+              onReset={SIM ? resetDemo : undefined}
+              onExit={onExit}
+            />
           </div>
         </header>
 
@@ -2394,6 +2371,221 @@ function People({
         La agenda queda solo en este navegador: en la cadena no hay nombres.
       </p>
     </section>
+  );
+}
+
+/** First-time guide: what a new visitor needs before the app can work. */
+function FirstSteps({ hasWallet }: { hasWallet: boolean }) {
+  const [open, setOpen] = useState(!hasWallet);
+  const steps: [string, ReactNode][] = [
+    [
+      "Instalá una wallet",
+      <>
+        <a
+          className="link"
+          href="https://www.lace.io/"
+          target="_blank"
+          rel="noreferrer"
+        >
+          Lace
+        </a>{" "}
+        (o Eternl) como extensión del navegador.
+        {hasWallet && <b className="ok"> ✓ detectada</b>}
+      </>,
+    ],
+    [
+      "Creá tu wallet",
+      "Anotá las 24 palabras en papel y no se las des a nadie (Caudal nunca te las va a pedir).",
+    ],
+    [
+      "Pasala a la red de prueba",
+      <>
+        En Lace: <b>⚙ Configuración → Red → Preprod</b>. Si queda en Mainnet, la
+        app no te deja conectar.
+      </>,
+    ],
+    [
+      "Cargale ADA de prueba (gratis)",
+      <>
+        En Lace tocá <b>Recibir</b> y copiá tu dirección. En el{" "}
+        <a className="link" href={FAUCET_URL} target="_blank" rel="noreferrer">
+          faucet de Cardano
+        </a>{" "}
+        elegí <b>Preprod Testnet</b> y <b>Receive test ADA</b>, pegala y tocá{" "}
+        <b>Request funds</b>. Tarda un par de minutos.
+      </>,
+    ],
+    [
+      "Recargá esta página y conectá",
+      "Tocá «Conectar Lace» y aceptá en la ventana de la wallet.",
+    ],
+  ];
+  return (
+    <section className="panel first-steps">
+      <button className="first-head" onClick={() => setOpen(!open)}>
+        <b>¿Primera vez con una wallet de Cardano?</b>
+        <span className="muted small">
+          {open ? "ocultar" : "5 pasos, unos 5 minutos"}
+        </span>
+      </button>
+      {open && (
+        <>
+          <ol>
+            {steps.map(([t, d]) => (
+              <li key={t}>
+                <b>{t}.</b> <span className="muted">{d}</span>
+              </li>
+            ))}
+          </ol>
+          {DEMO_ON_DEMAND && (
+            <p className="small">
+              ¿Solo querés mirar cómo funciona?{" "}
+              <a className="link" href="/?demo#/app">
+                Probá la demo simulada
+              </a>
+              , sin wallet.
+            </p>
+          )}
+        </>
+      )}
+    </section>
+  );
+}
+
+/** Shown while a real wallet has no test ADA yet. */
+function FundCard({ address }: { address: string }) {
+  const [copied, setCopied] = useState(false);
+  return (
+    <section className="panel fund-card">
+      <h3>Tu wallet no tiene ADA de prueba</h3>
+      <p className="small muted">
+        Para abrir o cobrar pagos necesitás tADA (no tiene valor). Pedilo gratis
+        en el faucet de Cardano: <b>Preprod Testnet</b> →{" "}
+        <b>Receive test ADA</b> → pegá tu dirección → <b>Request funds</b>.
+        Llega en un par de minutos; el saldo se actualiza solo.
+      </p>
+      <div className="row">
+        <button
+          className="btn-outline"
+          onClick={() => {
+            void navigator.clipboard?.writeText(address).then(() => {
+              setCopied(true);
+              setTimeout(() => setCopied(false), 2000);
+            });
+          }}
+        >
+          {copied ? "¡Copiada!" : "Copiar mi dirección"}
+        </button>
+        <a
+          className="btn-primary btn-a"
+          href={FAUCET_URL}
+          target="_blank"
+          rel="noreferrer"
+        >
+          Abrir el faucet
+        </a>
+      </div>
+    </section>
+  );
+}
+
+/** The avatar: account details and settings, with «Salir» inside. */
+function UserMenu(props: {
+  initial: string;
+  label: string;
+  address?: string;
+  balance: bigint | null;
+  alerts: boolean;
+  onAlerts: () => void;
+  onReset?: () => void;
+  onExit: () => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const close = (e: MouseEvent) => {
+      if (!ref.current?.contains(e.target as Node)) setOpen(false);
+    };
+    const esc = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
+    document.addEventListener("mousedown", close);
+    document.addEventListener("keydown", esc);
+    return () => {
+      document.removeEventListener("mousedown", close);
+      document.removeEventListener("keydown", esc);
+    };
+  }, [open]);
+  return (
+    <div className="usermenu" ref={ref}>
+      <button
+        className="avatar"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        title="Tu cuenta"
+        onClick={() => setOpen(!open)}
+      >
+        {props.initial}
+      </button>
+      {open && (
+        <div className="usermenu-pop" role="menu">
+          <div className="usermenu-head">
+            <b>{props.label}</b>
+            {props.address && (
+              <code title={props.address}>{shortAddr(props.address)}</code>
+            )}
+            {props.balance !== null && (
+              <span className="muted small">
+                Saldo: {formatAda(props.balance, 2)} ADA
+              </span>
+            )}
+          </div>
+          {props.address && (
+            <button
+              role="menuitem"
+              onClick={() => {
+                void navigator.clipboard
+                  ?.writeText(props.address!)
+                  .then(() => setCopied(true));
+              }}
+            >
+              {copied ? "✓ Dirección copiada" : "Copiar mi dirección"}
+            </button>
+          )}
+          {props.address && NETWORK === "preprod" && !SIM && (
+            <a
+              role="menuitem"
+              href={`https://preprod.cardanoscan.io/address/${props.address}`}
+              target="_blank"
+              rel="noreferrer"
+            >
+              Ver mi wallet en el explorador
+            </a>
+          )}
+          <button role="menuitem" onClick={props.onAlerts}>
+            {props.alerts
+              ? "🔔 Avisos del navegador: activados"
+              : "🔕 Activar avisos del navegador"}
+          </button>
+          {props.onReset && (
+            <button
+              role="menuitem"
+              onClick={() => {
+                if (
+                  confirm("¿Reiniciar la demo? Se borran los pagos simulados.")
+                )
+                  props.onReset!();
+              }}
+            >
+              Reiniciar la demo
+            </button>
+          )}
+          <button role="menuitem" className="danger" onClick={props.onExit}>
+            Salir (desconectar)
+          </button>
+        </div>
+      )}
+    </div>
   );
 }
 
