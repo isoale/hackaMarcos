@@ -304,6 +304,7 @@ function Enter({ onEnter }: { onEnter: (a: Access) => void }) {
   const wallets = availableCip30();
   if (!SIM && NETWORK === "preprod")
     return <EnterPublic wallets={wallets} onEnter={onEnter} />;
+  if (SIM) return <EnterDemo onEnter={onEnter} />;
   return (
     <div className="enter-wrap light">
       <main className="enter">
@@ -3964,6 +3965,115 @@ function EnterPublic({
             </a>
           </section>
         )}
+      </main>
+    </div>
+  );
+}
+
+/** Sign-in of the simulated demo: same look as EnterPublic, demo wallets first. */
+function EnterDemo({ onEnter }: { onEnter: (a: Access) => void }) {
+  const roles: [DemoRole, IconName, string, string][] = [
+    [
+      "employer",
+      "play",
+      "Empresa",
+      "Tiene ADA de prueba y una nómina de 10 empleados. Empezá por acá.",
+    ],
+    [
+      "worker",
+      "arrow",
+      "Trabajador",
+      "Recibe los pagos de la empresa y los cobra cuando quiere.",
+    ],
+    [
+      "admin",
+      "shield",
+      "Admin",
+      "Gobierna el protocolo de la demo: pausa y comisión.",
+    ],
+  ];
+  return (
+    <div className="enter-wrap light">
+      <main className="enter enter-public">
+        <header className="ep-top">
+          <a className="logo" href="#top" title="Volver a la portada">
+            Caudal
+            <svg viewBox="0 0 90 14" aria-hidden="true">
+              <path d="M2 8c10-8 20 6 30 0s20-8 30 0 18 4 26-2" />
+              <path d="M14 12c8-5 16 3 24-1" />
+            </svg>
+          </a>
+          <span
+            className="netpill net-demo"
+            title="Simulado en tu navegador: no hay blockchain ni plata real"
+          >
+            <i /> DEMO · simulado
+          </span>
+        </header>
+
+        <div className="ep-hero">
+          <div>
+            <span className="ep-kicker">Demo sin instalar nada</span>
+            <h1>Probá Caudal con billeteras demo</h1>
+            <p className="lead">
+              Todo pasa en tu navegador: el contrato valida cada operación, pero
+              nada se publica ni tiene valor. Elegí con quién entrar; después
+              podés cambiar de billetera desde la barra lateral.
+            </p>
+            <div className="ep-connect">
+              <button
+                className="btn-primary ep-big ep-wallet"
+                onClick={() => onEnter({ kind: "demo", role: "employer" })}
+              >
+                <Icon name="play" size={20} />
+                <span>Entrar como Empresa</span>
+                <span className="ep-found">recomendado</span>
+              </button>
+            </div>
+            <ul className="ep-facts">
+              <li>
+                <Icon name="info" size={16} /> Sin wallet, sin blockchain, sin
+                plata real
+              </li>
+              <li>
+                <Icon name="lock" size={16} /> Las claves demo son públicas:
+                nunca las uses con fondos reales
+              </li>
+            </ul>
+          </div>
+
+          <aside className="ep-roles" aria-label="Billeteras demo">
+            <span className="ep-kicker">Billeteras demo</span>
+            {roles.map(([role, icon, title, text]) => (
+              <button
+                key={role}
+                className="ep-role ep-role-btn"
+                onClick={() => onEnter({ kind: "demo", role })}
+              >
+                <span className="icon-badge">
+                  <Icon name={icon} />
+                </span>
+                <div>
+                  <b>{title}</b>
+                  <span className="muted small">{text}</span>
+                </div>
+                <span className="ep-go" aria-hidden="true">→</span>
+              </button>
+            ))}
+          </aside>
+        </div>
+
+        <section className="ep-demo">
+          <div>
+            <b>¿Ya tenés Lace o Eternl en Preprod?</b>
+            <span className="muted">
+              Usá la app real: pagos de verdad en la red de prueba de Cardano.
+            </span>
+          </div>
+          <a className="btn-outline ep-big btn-a" href="/#/app">
+            Ir a la app real
+          </a>
+        </section>
       </main>
     </div>
   );

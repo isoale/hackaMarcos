@@ -902,3 +902,11 @@ code.addr { word-break: break-all; font-size: 11px; color: var(--text); }
 .att-day.m-franco { color: #98a2b3; }
 .att-day.paid { background: #eef4ff; color: #2952cc; border-color: #c7d7fe; }
 .att-day.unpaid { background: #fef3f2; color: #b42318; border-color: #fecdca; }
+
+/* demo sign-in */
+.ep-role-btn { width: 100%; border: 1px solid transparent; text-align: left; cursor: pointer; font: inherit; color: inherit; transition: border-color .15s, transform .15s; }
+.ep-role-btn:hover { border-color: var(--accent-line); transform: translateY(-1px); }
+.ep-role-btn { box-sizing: border-box; white-space: normal; }
+.ep-role-btn > div { flex: 1; min-width: 0; }
+.ep-go { font-size: 18px; font-weight: 600; color: #0f6e5c; white-space: nowrap; }
+.netpill.net-demo i { background: #d97706; }
