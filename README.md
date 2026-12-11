@@ -1,4 +1,5 @@
 # Caudal: tu sueldo fluye por segundo
+[![CI](https://github.com/isoale/hackaMarcos/actions/workflows/ci.yml/badge.svg)](https://github.com/isoale/hackaMarcos/actions/workflows/ci.yml)
 **Caudal** es payroll en streaming sobre Cardano. Un empleador deposita el sueldo
 una vez y ese dinero "fluye" al trabajador segundo a segundo. El trabajador cobra
 lo acumulado cuando quiere, sin esperar a fin de mes, y el empleador puede cortar

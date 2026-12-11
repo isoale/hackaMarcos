@@ -1,0 +1,62 @@
+# CI: on every push and pull request, check the contract, run the unit tests
+# and build the web app. The end-to-end run on a Yaci devnet needs a local
+# devnet, so it is not part of CI: run `just test` locally (it starts and
+# stops its own devnet); its output is in docs/test-evidence.md.
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Aiken
+        uses: aiken-lang/setup-aiken@v1
+        with:
+          version: v1.1.24
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            off-chain/package-lock.json
+            frontend/package-lock.json
+
+      - name: On-chain · aiken check (71 tests)
+        working-directory: on-chain
+        run: aiken check
+
+      - name: On-chain · build the blueprint
+        working-directory: on-chain
+        run: |
+          aiken build
+          mkdir -p ../blueprint
+          cp -f plutus.json ../blueprint/plutus.json
+
+      - name: Off-chain · install
+        working-directory: off-chain
+        run: npm ci
+
+      - name: Off-chain · typecheck and unit tests
+        working-directory: off-chain
+        run: |
+          npm run typecheck
+          npm test
+
+      - name: Frontend · install
+        working-directory: frontend
+        run: npm ci
+
+      - name: Frontend · unit tests and production build
+        working-directory: frontend
+        run: |
+          npm test
+          npm run build
