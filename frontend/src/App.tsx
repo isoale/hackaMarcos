@@ -90,6 +90,7 @@ import {
   periodMs,
   rateOf,
   savePayroll,
+  forgetPayroll,
   templateCsv,
   toCsv,
   xlsxToCsv,
@@ -1798,6 +1799,41 @@ function Dashboard({
   );
 
   // Names for addresses: saved contacts first, then the devnet demo wallets.
+  // Simulated demo: the employer starts with a 10-employee sample payroll,
+  // and those employees are in the agenda (Trabajadores, Crear pago).
+  const [payrollTick, setPayrollTick] = useState(0);
+  useEffect(() => {
+    if (!SIM) return;
+    const boss = demoBook.find((c) => c.name === ROLE_LABEL.employer)?.address;
+    const worker = demoBook.find((c) => c.name === ROLE_LABEL.worker)?.address;
+    if (!boss || !worker) return;
+    let p = loadPayroll(boss);
+    if (!p) {
+      p = samplePayroll(worker);
+      savePayroll(boss, p);
+    }
+    const have = new Set(loadContacts().map((c) => c.address));
+    let list: Contact[] | null = null;
+    for (const e of p.employees)
+      if (e.address && e.address !== worker && !have.has(e.address))
+        list = saveContact({ name: e.name, address: e.address });
+    if (list) setContacts(list);
+    setPayrollTick((t) => t + 1);
+  }, [demoBook]);
+  const payrollSummary = useMemo(() => {
+    if (!session?.address) return null;
+    const p = loadPayroll(session.address);
+    if (!p) return null;
+    let total = 0n;
+    for (const e of p.employees) total += amountOf(p, e);
+    return {
+      count: p.employees.length,
+      total,
+      period: PERIODS[p.period].label,
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [session, payrollTick, page]);
+
   const book = useMemo(() => [...contacts, ...demoBook], [contacts, demoBook]);
   const names = useMemo(() => {
     const map: Record<string, string> = {};
@@ -2788,7 +2824,17 @@ function Dashboard({
               balance={balance}
               alerts={browserAlerts}
               onAlerts={toggleBrowserAlerts}
-              onReset={SIM ? resetDemo : undefined}
+              onReset={
+                SIM
+                  ? () => {
+                      const boss = demoBook.find(
+                        (c) => c.name === ROLE_LABEL.employer,
+                      )?.address;
+                      if (boss) forgetPayroll(boss);
+                      resetDemo();
+                    }
+                  : undefined
+              }
               onExit={onExit}
             />
           </div>
@@ -2893,6 +2939,31 @@ function Dashboard({
                   </>
                 )}
               </section>
+
+              {view === "employer" && (
+                <section className="card payroll-hint">
+                  <div>
+                    <b>
+                      {payrollSummary && payrollSummary.count > 0
+                        ? `Nómina: ${payrollSummary.count} empleado${payrollSummary.count === 1 ? "" : "s"}`
+                        : "Nómina de empleados"}
+                    </b>
+                    <span className="small muted">
+                      {payrollSummary && payrollSummary.count > 0
+                        ? `${formatAda(payrollSummary.total, 2)} ADA de sueldos por ${payrollSummary.period.toLowerCase()}. Pagás a todo el equipo desde una sola pantalla.`
+                        : "Cargá a tu equipo desde un Excel o invitalos con un link, y pagá el período entero."}
+                    </span>
+                  </div>
+                  <button
+                    className="btn-primary"
+                    onClick={() => setPage("nomina")}
+                  >
+                    {payrollSummary && payrollSummary.count > 0
+                      ? "Pagar la nómina →"
+                      : "Armar la nómina →"}
+                  </button>
+                </section>
+              )}
 
               <div className="resumen">
                 <div className="col-main">

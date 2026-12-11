@@ -877,3 +877,6 @@ code.addr { word-break: break-all; font-size: 11px; color: var(--text); }
 .join-card label { display: flex; flex-direction: column; gap: 6px; font-weight: 600; font-size: 14px; }
 .join-card input { padding: 10px 12px; border-radius: 10px; border: 1px solid var(--line); font-size: 15px; }
 .join-code { width: 100%; font-family: ui-monospace, monospace; font-size: 12px; padding: 10px; border-radius: 10px; border: 1px solid var(--line); resize: none; }
+
+.payroll-hint { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 16px 20px; margin-bottom: 18px; border-left: 4px solid #0f6e5c; }
+.payroll-hint > div { display: flex; flex-direction: column; gap: 3px; }

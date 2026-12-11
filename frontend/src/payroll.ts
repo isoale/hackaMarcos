@@ -262,6 +262,20 @@ export function savePayroll(owner: string, p: Payroll) {
   localStorage.setItem(KEY, JSON.stringify(all));
 }
 
+export function forgetPayroll(owner: string) {
+  try {
+    const all = JSON.parse(localStorage.getItem(KEY) ?? "{}") as Record<
+      string,
+      Payroll
+    >;
+    const { [owner]: _gone, ...rest } = all;
+    void _gone;
+    localStorage.setItem(KEY, JSON.stringify(rest));
+  } catch {
+    /* nothing saved */
+  }
+}
+
 // -------------------------------------------------------------------- XLSX
 
 async function inflateRaw(data: Uint8Array): Promise<Uint8Array> {
