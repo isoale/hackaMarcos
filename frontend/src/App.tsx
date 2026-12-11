@@ -258,6 +258,8 @@ const DEMO_CARD: Record<
  */
 function Enter({ onEnter }: { onEnter: (a: Access) => void }) {
   const wallets = availableCip30();
+  if (!SIM && NETWORK === "preprod")
+    return <EnterPublic wallets={wallets} onEnter={onEnter} />;
   return (
     <div className="enter-wrap light">
       <main className="enter">
@@ -276,9 +278,6 @@ function Enter({ onEnter }: { onEnter: (a: Access) => void }) {
           firmar; tus claves nunca salen de la wallet.
         </p>
         <NetworkBanner />
-        {!SIM && NETWORK === "preprod" && (
-          <FirstSteps hasWallet={wallets.length > 0} />
-        )}
 
         <div className="enter-grid">
           <section className="panel enter-panel">
@@ -2374,81 +2373,183 @@ function People({
   );
 }
 
-/** First-time guide: what a new visitor needs before the app can work. */
-function FirstSteps({ hasWallet }: { hasWallet: boolean }) {
-  const [open, setOpen] = useState(!hasWallet);
-  const steps: [string, ReactNode][] = [
-    [
-      "Instalá una wallet",
-      <>
-        <a
-          className="link"
-          href="https://www.lace.io/"
-          target="_blank"
-          rel="noreferrer"
-        >
-          Lace
-        </a>{" "}
-        (o Eternl) como extensión del navegador.
-        {hasWallet && <b className="ok"> ✓ detectada</b>}
-      </>,
-    ],
-    [
-      "Creá tu wallet",
-      "Anotá las 24 palabras en papel y no se las des a nadie (Caudal nunca te las va a pedir).",
-    ],
-    [
-      "Pasala a la red de prueba",
-      <>
-        En Lace: <b>⚙ Configuración → Red → Preprod</b>. Si queda en Mainnet, la
-        app no te deja conectar.
-      </>,
-    ],
-    [
-      "Cargale ADA de prueba (gratis)",
-      <>
-        En Lace tocá <b>Recibir</b> y copiá tu dirección. En el{" "}
-        <a className="link" href={FAUCET_URL} target="_blank" rel="noreferrer">
-          faucet de Cardano
-        </a>{" "}
-        elegí <b>Preprod Testnet</b> y <b>Receive test ADA</b>, pegala y tocá{" "}
-        <b>Request funds</b>. Tarda un par de minutos.
-      </>,
-    ],
-    [
-      "Recargá esta página y conectá",
-      "Tocá «Conectar Lace» y aceptá en la ventana de la wallet.",
-    ],
+/** Sign-in for the real app on a public test network. */
+function EnterPublic({
+  wallets,
+  onEnter,
+}: {
+  wallets: ReturnType<typeof availableCip30>;
+  onEnter: (a: Access) => void;
+}) {
+  const has = wallets.length > 0;
+  const steps: {
+    icon: IconName;
+    title: string;
+    text: ReactNode;
+    link?: [string, string];
+  }[] = [
+    {
+      icon: "wallet",
+      title: "Instalá Lace",
+      text: "La extensión de wallet para tu navegador.",
+      link: ["https://www.lace.io/", "Descargar"],
+    },
+    {
+      icon: "lock",
+      title: "Creá tu wallet",
+      text: "Anotá las 24 palabras en papel. Nadie te las va a pedir.",
+    },
+    {
+      icon: "shield",
+      title: "Elegí Preprod",
+      text: (
+        <>
+          En Lace: <b>Configuración → Red → Preprod</b>.
+        </>
+      ),
+    },
+    {
+      icon: "arrow",
+      title: "Cargá tADA gratis",
+      text: "Copiá tu dirección en «Recibir» y pedí ADA de prueba.",
+      link: [FAUCET_URL, "Abrir faucet"],
+    },
+    {
+      icon: "play",
+      title: "Conectá",
+      text: "Recargá esta página y tocá «Conectar Lace».",
+    },
   ];
   return (
-    <section className="panel first-steps">
-      <button className="first-head" onClick={() => setOpen(!open)}>
-        <b>¿Primera vez con una wallet de Cardano?</b>
-        <span className="muted small">
-          {open ? "ocultar" : "5 pasos, unos 5 minutos"}
-        </span>
-      </button>
-      {open && (
-        <>
-          <ol>
-            {steps.map(([t, d]) => (
-              <li key={t}>
-                <b>{t}.</b> <span className="muted">{d}</span>
-              </li>
-            ))}
-          </ol>
-          {DEMO_ON_DEMAND && (
-            <p className="small">
-              ¿Solo querés mirar cómo funciona?{" "}
-              <a className="link" href="/?demo#/app">
-                Probá la demo simulada
-              </a>
-              , sin wallet.
+    <div className="enter-wrap light">
+      <main className="enter enter-public">
+        <div className="enter-top">
+          <a href="#top" className="link">
+            ← Caudal
+          </a>
+          <NetBadge />
+        </div>
+
+        <div className="ep-hero">
+          <div>
+            <h1>Conectá tu wallet</h1>
+            <p className="lead">
+              Sin usuario ni contraseña: tu wallet es tu cuenta. Antes de cada
+              firma te mostramos qué hace la operación.
             </p>
-          )}
-        </>
-      )}
-    </section>
+
+            <div className="ep-connect">
+              {has ? (
+                <>
+                  {wallets.map((w) => (
+                    <button
+                      key={w.id}
+                      className="btn-primary ep-big"
+                      onClick={() => onEnter({ kind: "cip30", wallet: w.id })}
+                    >
+                      <img src={w.icon} alt="" width={22} height={22} />
+                      Conectar {w.name}
+                    </button>
+                  ))}
+                </>
+              ) : (
+                <>
+                  <p className="ep-none">
+                    <Icon name="info" size={18} /> No encontramos una wallet en
+                    este navegador.
+                  </p>
+                  <a
+                    className="btn-primary ep-big btn-a"
+                    href="https://www.lace.io/"
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    <Icon name="wallet" size={20} /> Instalar Lace
+                  </a>
+                </>
+              )}
+              {DEMO_ON_DEMAND && (
+                <a className="btn-outline ep-big btn-a" href="/?demo#/app">
+                  Probar la demo sin wallet
+                </a>
+              )}
+            </div>
+
+            <ul className="ep-facts">
+              <li>
+                <Icon name="lock" size={16} /> Tus claves nunca salen de la
+                wallet
+              </li>
+              <li>
+                <Icon name="info" size={16} /> Red de prueba: el ADA no tiene
+                valor y todo es público
+              </li>
+            </ul>
+          </div>
+
+          <aside className="ep-roles" aria-label="Qué vas a poder hacer">
+            <span className="ep-kicker">Al conectar vas a poder</span>
+            {(
+              [
+                ["play", "Pagar", "Abrí pagos que fluyen por segundo."],
+                [
+                  "arrow",
+                  "Cobrar",
+                  "Retirá lo que ya ganaste, cuando quieras.",
+                ],
+                [
+                  "shield",
+                  "Gobernar",
+                  "Solo si tu wallet administra el protocolo.",
+                ],
+              ] as [IconName, string, string][]
+            ).map(([icon, title, text]) => (
+              <div key={title} className="ep-role">
+                <span className="icon-badge">
+                  <Icon name={icon} />
+                </span>
+                <div>
+                  <b>{title}</b>
+                  <span className="muted small">{text}</span>
+                </div>
+              </div>
+            ))}
+          </aside>
+        </div>
+
+        <section className="ep-steps-wrap">
+          <div className="ep-steps-head">
+            <h2>¿Primera vez con Cardano?</h2>
+            <span className="muted">5 pasos · unos 5 minutos</span>
+          </div>
+          <ol className="ep-steps">
+            {steps.map((st, i) => {
+              const done = i === 0 && has;
+              return (
+                <li key={st.title} className={done ? "done" : ""}>
+                  <span className="ep-num">{done ? "✓" : i + 1}</span>
+                  <span className="ep-icon">
+                    <Icon name={st.icon} size={22} />
+                  </span>
+                  <b>{st.title}</b>
+                  <span className="muted small">{st.text}</span>
+                  {st.link && !done && (
+                    <a
+                      className="link small"
+                      href={st.link[0]}
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      {st.link[1]} ↗
+                    </a>
+                  )}
+                </li>
+              );
+            })}
+          </ol>
+        </section>
+      </main>
+    </div>
   );
 }
 
