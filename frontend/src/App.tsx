@@ -2391,7 +2391,7 @@ function EnterPublic({
     {
       icon: "wallet",
       title: "Instalá Lace",
-      text: "La extensión de wallet para tu navegador.",
+      text: "O Eternl. Es una extensión del navegador, no una web.",
       link: ["https://www.lace.io/", "Descargar"],
     },
     {
@@ -2423,12 +2423,21 @@ function EnterPublic({
   return (
     <div className="enter-wrap light">
       <main className="enter enter-public">
-        <div className="enter-top">
-          <a href="#top" className="link">
-            ← Caudal
+        <header className="ep-top">
+          <a className="logo" href="#top" title="Volver a la portada">
+            Caudal
+            <svg viewBox="0 0 90 14" aria-hidden="true">
+              <path d="M2 8c10-8 20 6 30 0s20-8 30 0 18 4 26-2" />
+              <path d="M14 12c8-5 16 3 24-1" />
+            </svg>
           </a>
-          <NetBadge />
-        </div>
+          <span
+            className="netpill net-preprod"
+            title="Red de prueba pública de Cardano: el ADA no tiene valor"
+          >
+            <i /> Red de prueba · <b>{NET_LABEL}</b>
+          </span>
+        </header>
 
         <div className="ep-hero">
           <div>
@@ -2458,20 +2467,30 @@ function EnterPublic({
                     <Icon name="info" size={18} /> No encontramos una wallet en
                     este navegador.
                   </p>
-                  <a
-                    className="btn-primary ep-big btn-a"
-                    href="https://www.lace.io/"
-                    target="_blank"
-                    rel="noreferrer"
-                  >
-                    <Icon name="wallet" size={20} /> Instalar Lace
-                  </a>
+                  <div className="ep-pair">
+                    <a
+                      className="btn-primary ep-big btn-a"
+                      href="https://www.lace.io/"
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      <Icon name="wallet" size={20} /> Instalar Lace
+                    </a>
+                    <a
+                      className="btn-primary ep-big btn-a"
+                      href="https://eternl.io/"
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      <Icon name="wallet" size={20} /> Instalar Eternl
+                    </a>
+                  </div>
+                  <p className="ep-note">
+                    Instalá la <b>extensión</b> del navegador (Chrome, Brave o
+                    Edge). La web de Eternl abierta en una pestaña no se conecta
+                    con otras apps.
+                  </p>
                 </>
-              )}
-              {DEMO_ON_DEMAND && (
-                <a className="btn-outline ep-big btn-a" href="/?demo#/app">
-                  Probar la demo sin wallet
-                </a>
               )}
             </div>
 
@@ -2548,6 +2567,21 @@ function EnterPublic({
             })}
           </ol>
         </section>
+
+        {DEMO_ON_DEMAND && (
+          <section className="ep-demo">
+            <div>
+              <b>¿Solo querés ver cómo funciona?</b>
+              <span className="muted">
+                Probá la demo simulada: sin wallet, sin blockchain, en tu
+                navegador.
+              </span>
+            </div>
+            <a className="btn-outline ep-big btn-a" href="/?demo#/app">
+              Probar la demo
+            </a>
+          </section>
+        )}
       </main>
     </div>
   );

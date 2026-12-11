@@ -810,3 +810,15 @@ code.addr { word-break: break-all; font-size: 11px; color: var(--text); }
 }
 @media (max-width: 560px) { .ep-steps { grid-template-columns: 1fr; } }
 .ep-steps .small b { font-size: inherit; font-weight: 700; color: var(--text); }
+
+/* sign-in, round 2: header, two installs, demo band */
+.ep-top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 36px; }
+.ep-top .logo { padding: 0; }
+.ep-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.ep-pair .ep-big { padding: 15px 14px; }
+.ep-note { margin: 0; font-size: 13px; color: var(--muted); line-height: 1.45; }
+.ep-demo { margin-top: 28px; display: flex; align-items: center; justify-content: space-between; gap: 18px; flex-wrap: wrap; padding: 20px 24px; border-radius: 18px; border: 1.5px dashed var(--accent-line); background: rgba(255, 255, 255, 0.6); }
+.ep-demo > div { display: flex; flex-direction: column; gap: 3px; }
+.ep-demo b { font-size: 17px; }
+.ep-demo .ep-big { min-width: 220px; }
+@media (max-width: 560px) { .ep-pair { grid-template-columns: 1fr; } }
