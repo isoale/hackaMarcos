@@ -2593,11 +2593,6 @@ function Dashboard({
     setTimeout(find, 150);
   };
 
-  const ROLE_INFO: Record<DemoRole, { sub: string }> = {
-    employer: { sub: "paga los sueldos" },
-    worker: { sub: "recibe y cobra" },
-    admin: { sub: "gobierna el protocolo" },
-  };
   const addrOf = (r: DemoRole) =>
     demoBook.find((c) => c.name === ROLE_LABEL[r])?.address;
 
@@ -2844,37 +2839,9 @@ function Dashboard({
             <path d="M14 12c8-5 16 3 24-1" />
           </svg>
         </a>
-        <div className="mode">
-          <small>{demo ? "Billeteras de la demo" : "Qué querés hacer"}</small>
-          {demo ? (
-            <div className="roles">
-              {modes.map((x) => {
-                const a = addrOf(x.id);
-                return (
-                  <button
-                    key={x.id}
-                    className={`role-card role-${x.id} ${view === x.id ? "on" : ""}`}
-                    onClick={() => pickMode(x.id)}
-                    title={a ?? x.label}
-                  >
-                    <span className="role-av">{x.label[0]}</span>
-                    <span className="role-txt">
-                      <b>{x.label}</b>
-                      <small>
-                        {ROLE_INFO[x.id].sub}
-                        {a ? ` · ${shortAddr(a)}` : ""}
-                      </small>
-                    </span>
-                    {view === x.id && <span className="role-on">en uso</span>}
-                  </button>
-                );
-              })}
-              <p className="roles-note">
-                Cada una es una billetera distinta. Tocá otra para cambiar de
-                persona.
-              </p>
-            </div>
-          ) : (
+        {!demo && (
+          <div className="mode">
+            <small>Qué querés hacer</small>
             <div className="mode-seg">
               {modes.map((x) => (
                 <button
@@ -2886,8 +2853,8 @@ function Dashboard({
                 </button>
               ))}
             </div>
-          )}
-        </div>
+          </div>
+        )}
         <nav>
           {nav.map((n) => (
             <button
@@ -2932,6 +2899,27 @@ function Dashboard({
               </>
             )}
           </span>
+          {demo && (
+            <label
+              className={`viewas role-${view}`}
+              title={`Billetera demo ${modes.find((x) => x.id === view)?.label}${addrOf(view) ? ` · ${addrOf(view)}` : ""}`}
+            >
+              <span className="role-av">
+                {modes.find((x) => x.id === view)?.label[0]}
+              </span>
+              <span className="viewas-k">Ver como</span>
+              <select
+                value={view}
+                onChange={(e) => pickMode(e.target.value as DemoRole)}
+              >
+                {modes.map((x) => (
+                  <option key={x.id} value={x.id}>
+                    {x.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
           {config && !SIM && (
             <span className={`chip ${config.paused ? "chip-danger" : ""}`}>
               {config.paused ? "Protocolo en pausa" : "Protocolo activo"}
@@ -3020,7 +3008,7 @@ function Dashboard({
                   Estás usando la billetera{" "}
                   <b>{modes.find((x) => x.id === view)?.label}</b>
                   {addrOf(view) ? ` (${shortAddr(addrOf(view)!)})` : ""}. Para
-                  ver el otro lado, cambiá de billetera en la barra lateral.
+                  ver el otro lado, cambiá en «Ver como», arriba.
                 </p>
               )}
             </div>
@@ -4018,7 +4006,7 @@ function EnterDemo({ onEnter }: { onEnter: (a: Access) => void }) {
             <p className="lead">
               Todo pasa en tu navegador: el contrato valida cada operación, pero
               nada se publica ni tiene valor. Elegí con quién entrar; después
-              podés cambiar de billetera desde la barra lateral.
+              podés cambiar con «Ver como», arriba.
             </p>
             <div className="ep-connect">
               <button
@@ -4057,7 +4045,9 @@ function EnterDemo({ onEnter }: { onEnter: (a: Access) => void }) {
                   <b>{title}</b>
                   <span className="muted small">{text}</span>
                 </div>
-                <span className="ep-go" aria-hidden="true">→</span>
+                <span className="ep-go" aria-hidden="true">
+                  →
+                </span>
               </button>
             ))}
           </aside>
