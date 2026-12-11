@@ -2627,7 +2627,9 @@ function CreateStream({
 }) {
   // Step 1: who. Step 2: how much and for how long. Step 3 is the review
   // window that opens on «Continuar», before the wallet signs.
-  const [pick, setPick] = useState(""); // a contact's address, or "other"
+  // A contact's address, or "other". With an empty agenda, go straight to
+  // pasting an address: an empty dropdown left first-time users stuck.
+  const [pick, setPick] = useState(book.length === 0 ? "other" : "");
   const [other, setOther] = useState("");
   const [ada, setAda] = useState("100");
   const [dur, setDur] = useState(String(3_600_000));
@@ -2756,13 +2758,15 @@ function CreateStream({
         <label>
           Trabajador
           <select value={pick} onChange={(e) => setPick(e.target.value)}>
-            <option value="">Seleccioná un trabajador</option>
+            {book.length > 0 && (
+              <option value="">Seleccioná un trabajador</option>
+            )}
             {book.map((c) => (
               <option key={c.address} value={c.address}>
                 {c.name} · {shortAddr(c.address)}
               </option>
             ))}
-            <option value="other">Otra dirección…</option>
+            <option value="other">+ Agregar trabajador nuevo…</option>
           </select>
         </label>
         {pick === "other" && (
@@ -2770,14 +2774,21 @@ function CreateStream({
             <input
               value={other}
               onChange={(e) => setOther(e.target.value)}
-              placeholder="addr_test1… o nombre de tu agenda"
+              placeholder="Pegá su dirección: addr_test1…"
               className={problem ? "invalid" : resolved ? "valid" : ""}
             />
             <input
               value={workerName}
               onChange={(e) => setWorkerName(e.target.value)}
-              placeholder="Nombre para guardarlo en la agenda (opcional)"
+              placeholder="Su nombre, para guardarlo en tu agenda (opcional)"
             />
+            {!q && (
+              <p className="small muted">
+                Pedile a la persona su dirección de Cardano Preprod (en Lace:
+                «Recibir» → copiar). ¿Querés probar solo? En Lace creá una
+                segunda cuenta y usá su dirección: no podés pagarte a la misma.
+              </p>
+            )}
           </>
         )}
         {problem ? (
