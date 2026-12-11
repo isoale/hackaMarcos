@@ -214,7 +214,7 @@ export function Landing({
               {featured
                 ? SIM
                   ? "Stream de ejemplo de la demo simulada (sin blockchain)."
-                  : "Stream real, leído de la cadena ahora mismo."
+                  : "Stream real, leído de la cadena ahora mismo. Es solo para mirar: esta página no firma ni mueve fondos."
                 : ""}
               {error ? ` No pude leer la cadena: ${error}` : ""}
             </p>
@@ -500,7 +500,8 @@ function FeaturedStream({ stream, now }: { stream: Stream; now: number }) {
         <div>
           <b>{SIM ? "Stream de ejemplo" : "Stream en vivo"}</b>
           <div className="small muted">
-            #{stream.id.slice(0, 6)} · empleador {shortAddr(d.sender)}
+            #{stream.id.slice(0, 6)} · solo puede cobrarlo el trabajador, desde
+            su wallet
           </div>
         </div>
         <span className="chip chip-live">devengando</span>
@@ -521,9 +522,9 @@ function FeaturedStream({ stream, now }: { stream: Stream; now: number }) {
           <div className="small muted">Cobrado</div>
           <b>{formatAda(d.withdrawn, 4)} ADA</b>
         </div>
-        <a href="#/app" className="btn-primary">
-          Cobrar
-        </a>
+        <span className="lreadonly" title="Esta tarjeta solo muestra datos">
+          Solo lectura
+        </span>
       </div>
     </div>
   );

@@ -393,6 +393,7 @@ a.brand { color: inherit; text-decoration: none; }
 @media (max-width: 860px) {
   .lhero { grid-template-columns: 1fr; padding-top: 48px; gap: 24px; }
   .lstats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .lstats > :last-child:nth-child(odd) { grid-column: 1 / -1; }
   .lsteps { grid-template-columns: 1fr; }
   .lnav { gap: 12px; }
   .lnav a:not(.lnav-brand):not(.lnav-cta) { display: none; }
@@ -910,3 +911,5 @@ code.addr { word-break: break-all; font-size: 11px; color: var(--text); }
 .ep-role-btn > div { flex: 1; min-width: 0; }
 .ep-go { font-size: 18px; font-weight: 600; color: #0f6e5c; white-space: nowrap; }
 .netpill.net-demo i { background: #d97706; }
+
+.lreadonly { font-size: 12px; font-weight: 600; color: var(--muted); border: 1px solid var(--line); border-radius: 999px; padding: 5px 12px; background: #fff; }
