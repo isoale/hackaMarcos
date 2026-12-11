@@ -16,6 +16,7 @@ import {
   NET_NAME,
   NETWORK,
   SIM,
+  DEMO_ON_DEMAND,
   type Provider,
   historySource,
   resolveNetwork,
@@ -258,7 +259,9 @@ export function Landing({
         <p className="small muted lpublic">
           Datos de{" "}
           {SIM
-            ? "una demo simulada en tu navegador (sin blockchain; el contrato real se publica en preprod en breve)"
+            ? DEMO_ON_DEMAND
+              ? "una demo simulada en tu navegador (sin blockchain; la app real está en Cardano Preprod)"
+              : "una demo simulada en tu navegador (sin blockchain; el contrato real se publica en preprod en breve)"
             : NETWORK === "devnet"
               ? "un devnet local (red de prueba, el ADA no tiene valor)"
               : "Cardano Preprod (red de prueba pública)"}
@@ -427,7 +430,9 @@ export function Landing({
               <summary>¿Esto ya está corriendo en Cardano?</summary>
               <p>
                 {SIM
-                  ? "Todavía no: el contrato está listo y probado, y se publica en Cardano Preprod en breve. Mientras tanto, la app corre como demo simulada en tu navegador, con las mismas reglas del contrato."
+                  ? DEMO_ON_DEMAND
+                    ? "Sí, en Cardano Preprod. Esta página es la demo simulada (sin blockchain); la app real está en la misma dirección sin «?demo»."
+                    : "Todavía no: el contrato está listo y probado, y se publica en Cardano Preprod en breve. Mientras tanto, la app corre como demo simulada en tu navegador, con las mismas reglas del contrato."
                   : `Sí: esta página lee los streams reales de ${NETWORK} ahora mismo. Cada número de arriba sale de la cadena, no de una base de datos.`}
               </p>
             </details>
@@ -438,13 +443,20 @@ export function Landing({
           <h2>Conectá la wallet y abrí el primero</h2>
           <p className="muted">
             {SIM
-              ? "Probalo en la demo simulada: sin blockchain ni firmas reales. Cuando el contrato esté en preprod, los streams van a ser reales y firmados por tu wallet."
+              ? DEMO_ON_DEMAND
+                ? "Estás en la demo simulada: sin blockchain ni firmas reales. En la app real, los streams son reales y los firma tu wallet."
+                : "Probalo en la demo simulada: sin blockchain ni firmas reales. Cuando el contrato esté en preprod, los streams van a ser reales y firmados por tu wallet."
               : "Streams reales, firmados por tu wallet. La empresa puede cancelar cuando quiera y el trabajador cobra cuando quiere."}
           </p>
           <div className="row">
             <a href="#/app" className="btn-primary big">
               Abrir la app
             </a>
+            {DEMO_ON_DEMAND && !SIM && (
+              <a href="/?demo#/app" className="btn-ghost big btn-a">
+                Probar la demo simulada
+              </a>
+            )}
             {NETWORK !== "devnet" && availableCip30().length === 0 && (
               <>
                 <a

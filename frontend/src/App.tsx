@@ -44,6 +44,7 @@ import {
   NET_LABEL,
   NETWORK,
   SIM,
+  DEMO_ON_DEMAND,
   pct,
   num,
   loadDevAdmin,
@@ -322,9 +323,27 @@ function Enter({ onEnter }: { onEnter: (a: Access) => void }) {
               nunca ve tus palabras.
               {NETWORK === "devnet" &&
                 (SIM
-                  ? " En la demo simulada usá las billeteras demo: las wallets reales se habilitan cuando el contrato esté en preprod."
+                  ? DEMO_ON_DEMAND
+                    ? " Estás en la demo simulada: usá las billeteras demo de abajo."
+                    : " En la demo simulada usá las billeteras demo: las wallets reales se habilitan cuando el contrato esté en preprod."
                   : " Ojo: las wallets de navegador no se conectan a un devnet local; para probar acá usá las billeteras demo.")}
             </p>
+            {DEMO_ON_DEMAND && !SIM && (
+              <p className="small">
+                ¿No tenés una wallet en preprod?{" "}
+                <a className="link" href="/?demo#/app">
+                  Probá la demo simulada
+                </a>{" "}
+                (sin blockchain, en tu navegador).
+              </p>
+            )}
+            {DEMO_ON_DEMAND && SIM && (
+              <p className="small">
+                <a className="link" href="/#/app">
+                  Ir a la app real en Cardano Preprod
+                </a>
+              </p>
+            )}
           </section>
 
           {NETWORK === "devnet" && (
@@ -377,7 +396,7 @@ function NetworkBanner({ scriptAddress }: { scriptAddress?: string }) {
       <NetBadge />
       <span>
         {SIM
-          ? "DEMO simulada, sin blockchain: las transacciones se arman y el contrato las valida en tu navegador, pero no se publican. Nada tiene valor y todo se reinicia al recargar."
+          ? "DEMO simulada, sin blockchain: las transacciones se arman y el contrato las valida en tu navegador, pero no se publican. Nada tiene valor; queda guardada en este navegador y «Reiniciar demo» la vuelve a cero."
           : NETWORK === "devnet"
             ? "Red de prueba local: el ADA no tiene valor y la cadena se borra al reiniciar el devnet."
             : "Red de prueba pública de Cardano: el ADA no tiene valor."}{" "}

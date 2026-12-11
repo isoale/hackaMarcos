@@ -3,5 +3,11 @@
   "framework": "vite",
   "installCommand": "npm ci",
   "buildCommand": "npm run build",
-  "outputDirectory": "dist"
+  "outputDirectory": "dist",
+  "rewrites": [
+    {
+      "source": "/koios/preprod/:path*",
+      "destination": "https://preprod.koios.rest/api/v1/:path*"
+    }
+  ]
 }

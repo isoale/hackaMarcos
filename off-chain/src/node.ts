@@ -3,7 +3,7 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { config as loadDotenv } from "dotenv";
-import { koiosUrl } from "./koios.js";
+import { KoiosChain } from "./koios.js";
 import {
   BlockfrostProvider,
   KoiosProvider,
@@ -125,12 +125,7 @@ export function createProvider(config: ProviderConfig): ChainProvider {
   if (config.kind === "blockfrost-id")
     return new BlockfrostProvider(config.projectId);
   if (config.kind === "koios") {
-    return config.token
-      ? new KoiosProvider(
-          config.network === "mainnet" ? "api" : config.network,
-          config.token,
-        )
-      : new KoiosProvider(koiosUrl(config.network));
+    return new KoiosChain(config.network, config.token);
   }
   // A URL (not a project id) selects Mesh's custom-endpoint mode.
   return new BlockfrostProvider(config.url);

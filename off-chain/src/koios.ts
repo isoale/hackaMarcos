@@ -1,3 +1,5 @@
+import { KoiosProvider } from "@meshsdk/core";
+
 import type { ApiTxUtxos } from "./history.js";
 
 // Koios (https://koios.rest) needs no API key for its public tier, so the app
@@ -89,5 +91,46 @@ export class KoiosHistorySource {
       return out;
     }
     throw new Error(`KoiosHistorySource: unsupported path ${path}`);
+  }
+}
+
+/**
+ * Mesh's KoiosProvider, fixed for the keyless public tier, plus the
+ * Blockfrost-style reads the rest of Caudal makes (`blocks/latest` for the
+ * chain clock, and the two history reads).
+ */
+export class KoiosChain extends KoiosProvider {
+  private readonly history: KoiosHistorySource;
+
+  /**
+   * `baseUrl` defaults to Koios itself. Browsers need a same-origin proxy
+   * instead: Koios answers CORS preflights but not the POST responses.
+   */
+  constructor(
+    network: "preview" | "preprod" | "mainnet",
+    token?: string,
+    baseUrl: string = koiosUrl(network),
+  ) {
+    super(baseUrl);
+    // Without a token Mesh still sends "Authorization: Bearer undefined",
+    // which Koios rejects with 403 (and Mesh then reports no UTxOs).
+    const headers = (
+      this as unknown as {
+        _axiosInstance: { defaults: { headers: Record<string, unknown> } };
+      }
+    )._axiosInstance.defaults.headers;
+    if (token) headers.Authorization = `Bearer ${token}`;
+    else delete headers.Authorization;
+    this.history = new KoiosHistorySource(baseUrl, token);
+  }
+
+  // biome-ignore lint/suspicious/noExplicitAny: matches IFetcher.get
+  override async get(path: string): Promise<any> {
+    if (path === "blocks/latest") {
+      const b = await this.fetchLatestBlock();
+      return { slot: Number(b.slot), time: Number(b.time), height: b.height };
+    }
+    if (/^(addresses|txs)\//.test(path)) return this.history.get(path);
+    return super.get(path);
   }
 }

@@ -1,0 +1,20 @@
+{
+  "network": "preprod",
+  "settings": {
+    "seedUtxo": {
+      "txHash": "196ab178201fc3198f63d9192fae9c3b4dad37dff4debe5646afe86b7bfd46c1",
+      "outputIndex": 1
+    },
+    "authKeyHash": "36d3f5b723a7aa84c157abfac3c9b4c25eb5402f63b2bc621637d605",
+    "applyDelay": 86400000
+  },
+  "treasury": "addr_test1qqmd8adhywn64pxp274l4s7fknp9ad2q9a3m90rzzcmavpfkwnue2mczylvd97kwu2tgxe3ajxy04kw7ytjaclslyjqsyqmv9e",
+  "maxFeeBps": 100,
+  "minDeposit": "3000000",
+  "derived": {
+    "settingsPolicyId": "aa191e8da85e479a80cc132f78ded52a6c593689e7354bfe755aa5e7",
+    "settingsAddress": "addr_test1wz4pj85d4p0y0x5qesfj77x7654xckfk38nn2jl7w4d2tece3pezk",
+    "streamPolicyId": "2719fe02321a518a83d5a8e863c1997ef00416607f4f7e91fd7ca15b",
+    "streamAddress": "addr_test1wqn3nlszxgd9rz5r6k5wsc7pn9l0qpqkvpl57l53l472zkcr0sump"
+  }
+}

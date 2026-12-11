@@ -151,7 +151,8 @@ cuentas nuevas y apaga su API de preprod el 30-dic-2026). Opcionalmente,
 funcionando si los tenés. La web publicada (Vercel, `Root Directory = frontend`)
 usa preprod por defecto; con billeteras CIP-30: Lace, Eternl…
 
-Mientras no exista `deployments/preprod.json`, la web publicada corre en
+Ya está publicado en preprod (`deployments/preprod.json`), así que la web usa
+la red real. Si ese archivo no existiera, la web publicada correría en
 **modo DEMO simulado**: la misma app sobre un registro en memoria del
 navegador (sin blockchain ni firmas reales; el contrato igual se evalúa
 localmente). Se guarda en `localStorage` (solo UTxOs e historial, nunca
@@ -161,10 +162,12 @@ Vite desde `off-chain/.env.local` (solo loopback): nunca se pega en la página.
 
 | Preprod | Valor |
 | --- | --- |
-| Stream script / policy id | _pendiente de deploy_ |
-| Stream address | _pendiente de deploy_ |
-| Settings policy id | _pendiente de deploy_ |
-| App desplegada | _pendiente_ |
+| Stream script / policy id | `2719fe02321a518a83d5a8e863c1997ef00416607f4f7e91fd7ca15b` |
+| Stream address | [`addr_test1wqn3nlszxgd9rz5r6k5wsc7pn9l0qpqkvpl57l53l472zkcr0sump`](https://preprod.cardanoscan.io/address/addr_test1wqn3nlszxgd9rz5r6k5wsc7pn9l0qpqkvpl57l53l472zkcr0sump) |
+| Settings policy id | `aa191e8da85e479a80cc132f78ded52a6c593689e7354bfe755aa5e7` (time-lock de gobernanza: 24 h) |
+| Launch de Settings (tx) | [`09c9655f…3cd76`](https://preprod.cardanoscan.io/transaction/09c9655f885b879d40ada68663d2aed772d77677aee777f14055b475d9e3cd76) |
+| Stream de ejemplo (tx) | [`cf9a6bf7…9ce52`](https://preprod.cardanoscan.io/transaction/cf9a6bf793dfe54a912e5eed02f0d8d49f1d5252925a35cfa7ce030a3a89ce52) |
+| App desplegada | https://hackamarcos-frontend.vercel.app |
 
 Los valores exactos quedan en `deployments/preprod.json` al correr
 `settings-init` en preprod.

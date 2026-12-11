@@ -19,8 +19,8 @@ import {
   CaudalContract,
   caudalParamsFor,
   chainTime,
+  KoiosChain,
   KoiosHistorySource,
-  koiosUrl,
   ProtocolSettings,
 } from "../../off-chain/src/index.ts";
 import { bootDemo, type DemoChain, sampleTx } from "./demo";
@@ -62,7 +62,13 @@ const fileFor = (network: NetworkName) =>
  */
 export const SIM =
   import.meta.env.VITE_DEMO === "1" ||
-  (TARGET === "preprod" && !fileFor("preprod"));
+  (TARGET === "preprod" &&
+    (!fileFor("preprod") ||
+      // ?demo: the simulated demo on demand, for visitors with no wallet.
+      new URLSearchParams(location.search).has("demo")));
+
+/** The real app is on a public network; the demo can be opened beside it. */
+export const DEMO_ON_DEMAND = TARGET === "preprod" && !!fileFor("preprod");
 
 /** The demo runs with the devnet's wiring (demo wallets, faucet, clock). */
 export const NETWORK: NetworkName = SIM ? "devnet" : TARGET;
@@ -87,6 +93,8 @@ export function loadDeployment(): CaudalDeployment | null {
   return fileFor(NETWORK);
 }
 
+const KOIOS_PROXY = `${location.origin}/koios/preprod`;
+
 export type Provider = YaciProvider | BlockfrostProvider | KoiosProvider;
 
 export function createProvider(): Provider {
@@ -106,9 +114,9 @@ export function createProvider(): Provider {
   const projectId = import.meta.env.VITE_BLOCKFROST_PROJECT_ID;
   if (projectId) return new BlockfrostProvider(projectId);
   const token = import.meta.env.VITE_KOIOS_TOKEN;
-  return token
-    ? new KoiosProvider(NETWORK as "preprod", token)
-    : new KoiosProvider(koiosUrl(NETWORK));
+  // Through this site's own /koios proxy (vercel.json, vite.config.ts):
+  // Koios's POST responses carry no CORS header.
+  return new KoiosChain("preprod", token || undefined, KOIOS_PROXY);
 }
 
 /** What `StreamHistory` reads from: the provider, or Koios's adapter. */
@@ -117,7 +125,7 @@ export function historySource(provider: Provider): {
 } {
   if (provider instanceof KoiosProvider)
     return new KoiosHistorySource(
-      koiosUrl(NETWORK as "preprod"),
+      KOIOS_PROXY,
       import.meta.env.VITE_KOIOS_TOKEN || undefined,
     );
   return provider;

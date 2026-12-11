@@ -79,10 +79,26 @@ export default defineConfig({
         changeOrigin: true,
         rewrite: (path) => path.replace(/^\/devnet-api/, ""),
       },
+      // Koios for preprod, same-origin (its POST responses lack CORS headers).
+      "/koios/preprod": {
+        target: "https://preprod.koios.rest",
+        changeOrigin: true,
+        rewrite: (path) => path.replace(/^\/koios\/preprod/, "/api/v1"),
+      },
       "/devnet-admin": {
         target: "http://localhost:10000",
         changeOrigin: true,
         rewrite: (path) => path.replace(/^\/devnet-admin/, ""),
+      },
+    },
+  },
+  // `vite preview` needs the Koios proxy too.
+  preview: {
+    proxy: {
+      "/koios/preprod": {
+        target: "https://preprod.koios.rest",
+        changeOrigin: true,
+        rewrite: (path) => path.replace(/^\/koios\/preprod/, "/api/v1"),
       },
     },
   },
