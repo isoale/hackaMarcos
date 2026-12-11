@@ -70,3 +70,57 @@ test("CSV import: ',' separator, duplicates skipped", () => {
   assert.equal(r.added, 1);
   assert.match(r.errors[0], /ya está/);
 });
+
+test("attendance adjusts the next payment", () => {
+  const p: Payroll = { ...emptyPayroll(), period: "quincena" };
+  const base = {
+    id: "a",
+    name: "A",
+    address: "",
+    categoryId: "oficial",
+    days: 5,
+  };
+  // 5 días × 40 × 2 semanas = 400
+  assert.equal(amountOf(p, base), 400_000_000n);
+  // lluvia (unpaid) on Wednesday: −1 day
+  const rain = {
+    ...base,
+    att: [
+      "trabajo",
+      "trabajo",
+      "lluvia",
+      "trabajo",
+      "trabajo",
+      "franco",
+      "franco",
+    ] as const,
+  };
+  assert.equal(amountOf(p, { ...rain, att: [...rain.att] }), 360_000_000n);
+  // feriado is paid by default: no change
+  const hol = [
+    "feriado",
+    "trabajo",
+    "trabajo",
+    "trabajo",
+    "trabajo",
+    "franco",
+    "franco",
+  ] as const;
+  assert.equal(amountOf(p, { ...base, att: [...hol] }), 400_000_000n);
+  // unless the company says it is not paid
+  assert.equal(
+    amountOf({ ...p, paid: { feriado: false } }, { ...base, att: [...hol] }),
+    360_000_000n,
+  );
+  // an extra Saturday worked: +1 day
+  const extra = [
+    "trabajo",
+    "trabajo",
+    "trabajo",
+    "trabajo",
+    "trabajo",
+    "trabajo",
+    "franco",
+  ] as const;
+  assert.equal(amountOf(p, { ...base, att: [...extra] }), 440_000_000n);
+});

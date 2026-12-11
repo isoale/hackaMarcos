@@ -24,12 +24,104 @@ export type Employee = {
   days: number;
   /** ADA per day; when absent, the category's rate. */
   rate?: number;
+  /** Attendance of the last week (Mon..Sun); absent = worked as planned. */
+  att?: DayMark[];
 };
+
+// -------------------------------------------------------------- attendance
+// The foreman marks the last week day by day. The next payment adds or
+// subtracts the difference against the planned days ("ajuste"), so nothing
+// on-chain changes: the stream is simply opened for the right amount.
+
+export type DayMark =
+  "trabajo" | "feriado" | "lluvia" | "enfermedad" | "ausente" | "franco";
+export type Absence = "feriado" | "lluvia" | "enfermedad" | "ausente";
+
+export const MARKS: Record<DayMark, { label: string; short: string }> = {
+  trabajo: { label: "Trabajó", short: "✓" },
+  feriado: { label: "Feriado", short: "F" },
+  lluvia: { label: "Lluvia", short: "Ll" },
+  enfermedad: { label: "Enfermedad", short: "E" },
+  ausente: { label: "Ausente", short: "A" },
+  franco: { label: "No trabaja ese día", short: "·" },
+};
+export const MARK_ORDER: DayMark[] = [
+  "trabajo",
+  "feriado",
+  "lluvia",
+  "enfermedad",
+  "ausente",
+  "franco",
+];
+export const ABSENCES: Absence[] = [
+  "feriado",
+  "lluvia",
+  "enfermedad",
+  "ausente",
+];
+export const WEEKDAYS = ["Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom"];
+
+export const DEFAULT_PAID: Record<Absence, boolean> = {
+  feriado: true,
+  enfermedad: true,
+  lluvia: false,
+  ausente: false,
+};
+
+export function paidOf(p: Payroll): Record<Absence, boolean> {
+  return { ...DEFAULT_PAID, ...(p.paid ?? {}) };
+}
+
+/** The planned week: the first `days` days worked, the rest off. */
+export function plannedWeek(days: number): DayMark[] {
+  const d = clampDays(days);
+  return WEEKDAYS.map((_, i) => (i < d ? "trabajo" : "franco"));
+}
+
+export function weekOf(e: Employee): DayMark[] {
+  return e.att && e.att.length === 7 ? e.att : plannedWeek(e.days);
+}
+
+/**
+ * Days to add (positive) or take off (negative) from the next payment, from
+ * the marked week: paid days (worked + paid absences) minus planned days.
+ */
+export function adjustOf(
+  p: Payroll,
+  e: Employee,
+): { days: number; unpaid: Partial<Record<DayMark, number>> } {
+  const paid = paidOf(p);
+  const week = weekOf(e);
+  let payable = 0;
+  const unpaid: Partial<Record<DayMark, number>> = {};
+  for (const m of week) {
+    if (m === "trabajo") payable++;
+    else if (m !== "franco") {
+      if (paid[m]) payable++;
+      else unpaid[m] = (unpaid[m] ?? 0) + 1;
+    }
+  }
+  return { days: payable - clampDays(e.days), unpaid };
+}
+
+/** One line for people, e.g. "−1 día (lluvia)". Empty when there is nothing to adjust. */
+export function adjustText(p: Payroll, e: Employee): string {
+  const a = adjustOf(p, e);
+  if (a.days === 0) return "";
+  const why = Object.entries(a.unpaid)
+    .map(([m, n]) => `${n} ${MARKS[m as DayMark].label.toLowerCase()}`)
+    .join(", ");
+  const sign = a.days > 0 ? "+" : "−";
+  const n = Math.abs(a.days);
+  return `${sign}${n} día${n === 1 ? "" : "s"}${a.days < 0 && why ? ` (${why})` : a.days > 0 ? " extra" : ""}`;
+}
 
 export type Payroll = {
   categories: Category[];
   employees: Employee[];
   period: Period;
+  /** Which absences are paid anyway; see DEFAULT_PAID. */
+  paid?: Partial<Record<Absence, boolean>>;
 };
 
 export const DEFAULT_CATEGORIES: Category[] = [
@@ -54,12 +146,16 @@ export function rateOf(p: Payroll, e: Employee): number {
 }
 
 /**
- * What one employee is paid for the period, in lovelace: days per week × ADA
- * per day × weeks. The stream then flows evenly over the whole period.
+ * What one employee is paid for the period, in lovelace: (days per week ×
+ * weeks + the attendance adjustment) × ADA per day. The stream then flows
+ * evenly over the whole period.
  */
 export function amountOf(p: Payroll, e: Employee): bigint {
-  const ada = clampDays(e.days) * rateOf(p, e) * PERIODS[p.period].weeks;
-  return BigInt(Math.round(ada * 1_000_000));
+  const days = Math.max(
+    0,
+    clampDays(e.days) * PERIODS[p.period].weeks + adjustOf(p, e).days,
+  );
+  return BigInt(Math.round(days * rateOf(p, e) * 1_000_000));
 }
 
 export function periodMs(period: Period): number {

@@ -1,5 +1,6 @@
 import {
   Component,
+  Fragment,
   type ReactNode,
   useCallback,
   useEffect,
@@ -78,6 +79,16 @@ import {
 } from "./invite";
 import {
   amountOf,
+  type DayMark,
+  plannedWeek,
+  weekOf,
+  paidOf,
+  adjustOf,
+  adjustText,
+  WEEKDAYS,
+  MARK_ORDER,
+  MARKS,
+  ABSENCES,
   clampDays,
   type Employee,
   emptyPayroll,
@@ -583,9 +594,23 @@ function samplePayroll(workerAddress?: string): Payroll {
       address: i === 0 && workerAddress ? workerAddress : sampleAddress(i + 1),
       categoryId,
       days,
+      att: SAMPLE_ABSENCES[i]
+        ? plannedWeek(days).map((m, d) =>
+            d === SAMPLE_ABSENCES[i]![0] ? SAMPLE_ABSENCES[i]![1] : m,
+          )
+        : undefined,
     })),
   };
 }
+
+/** Sample absences for the demo: employee index → [weekday, mark]. */
+const SAMPLE_ABSENCES: Record<number, [number, DayMark]> = {
+  2: [2, "lluvia"],
+  3: [1, "enfermedad"],
+  4: [2, "lluvia"],
+  6: [0, "ausente"],
+  8: [0, "feriado"],
+};
 
 function downloadText(name: string, text: string) {
   const url = URL.createObjectURL(
@@ -864,7 +889,9 @@ function PayrollPage({
   onMeta,
   run,
   note,
+  activeFor,
 }: {
+  activeFor: (address: string) => ReactNode[];
   session: Session;
   config: Config;
   balance: bigint | null;
@@ -893,6 +920,13 @@ function PayrollPage({
   const stop = useRef(false);
   const file = useRef<HTMLInputElement>(null);
   const [inviteFor, setInviteFor] = useState<string | null>(null);
+  const [openPay, setOpenPay] = useState<string | null>(null);
+  const markDay = (e: Employee, d: number) => {
+    const week = weekOf(e).slice();
+    week[d] = MARK_ORDER[(MARK_ORDER.indexOf(week[d]) + 1) % MARK_ORDER.length];
+    const same = week.every((m, i) => m === plannedWeek(e.days)[i]);
+    setEmp(e.id, { att: same ? undefined : week });
+  };
   const [code, setCode] = useState("");
 
   const acceptCode = async () => {
@@ -1101,6 +1135,16 @@ function PayrollPage({
           step(`${label}: esperando confirmación`);
           await waitForTx(session.provider, tx);
           setState((s) => ({ ...s, [r.e.id]: { kind: "listo", tx } }));
+          setP((cur) => {
+            const next = {
+              ...cur,
+              employees: cur.employees.map((x) =>
+                x.id === r.e.id ? { ...x, att: undefined } : x,
+              ),
+            };
+            savePayroll(session.address, next);
+            return next;
+          });
           paid++;
         } catch (e) {
           setState((s) => ({
@@ -1256,136 +1300,172 @@ function PayrollPage({
                 <tbody>
                   {rows.map(({ e, amount, problem }) => {
                     const st = state[e.id];
+                    const active = e.address ? activeFor(e.address) : [];
                     return (
-                      <tr key={e.id} className={st?.kind ?? ""}>
-                        <td>
-                          <input
-                            className="pr-name"
-                            value={e.name}
-                            onChange={(ev) =>
-                              setEmp(e.id, { name: ev.target.value })
-                            }
-                          />
-                          <span className="pr-addr">
-                            {e.address ? (
-                              <code title={e.address}>
-                                {shortAddr(e.address)}
-                              </code>
-                            ) : null}
-                            {e.address && isVerified(e.address) ? (
-                              <span className="pr-ok"> ✓ registrado</span>
-                            ) : (
-                              <button
-                                className="pr-invite"
-                                onClick={() =>
-                                  setInviteFor(inviteFor === e.id ? null : e.id)
-                                }
-                              >
-                                {e.address
-                                  ? "pedir verificación"
-                                  : "⏳ pendiente · Invitar"}
-                              </button>
-                            )}
-                            {problem && e.address && (
-                              <span className="hint-err small">
-                                {" "}
-                                · {problem}
-                              </span>
-                            )}
-                          </span>
-                          {inviteFor === e.id && (
-                            <InviteBox
-                              link={inviteLink(
-                                { c: company, n: e.name, i: e.id },
-                                demo,
-                              )}
-                              name={e.name}
-                              company={company}
+                      <Fragment key={e.id}>
+                        <tr className={st?.kind ?? ""}>
+                          <td>
+                            <input
+                              className="pr-name"
+                              value={e.name}
+                              onChange={(ev) =>
+                                setEmp(e.id, { name: ev.target.value })
+                              }
                             />
-                          )}
-                        </td>
-                        <td>
-                          <select
-                            value={e.categoryId}
-                            onChange={(ev) =>
-                              setEmp(e.id, {
-                                categoryId: ev.target.value,
-                                rate: undefined,
-                              })
-                            }
-                          >
-                            {p.categories.map((c) => (
-                              <option key={c.id} value={c.id}>
-                                {c.name}
-                              </option>
-                            ))}
-                          </select>
-                        </td>
-                        <td>
-                          <select
-                            value={e.days}
-                            onChange={(ev) =>
-                              setEmp(e.id, { days: Number(ev.target.value) })
-                            }
-                          >
-                            {[1, 2, 3, 4, 5, 6, 7].map((d) => (
-                              <option key={d} value={d}>
-                                {d}
-                              </option>
-                            ))}
-                          </select>
-                        </td>
-                        <td>
-                          <input
-                            className="pr-rate"
-                            inputMode="decimal"
-                            value={String(rateOf(p, e)).replace(".", ",")}
-                            onChange={(ev) => {
-                              const v = Number(
-                                ev.target.value.replace(",", "."),
-                              );
-                              setEmp(e.id, {
-                                rate:
-                                  Number.isFinite(v) && v > 0 ? v : undefined,
-                              });
-                            }}
-                          />
-                        </td>
-                        <td className="num">
-                          <b>{formatAda(amount, 2)}</b>
-                          <span className="muted small">
-                            {" "}
-                            {e.days}×{num(rateOf(p, e), 2)}×{weeks}
-                          </span>
-                        </td>
-                        <td className="pr-state">
-                          {st?.kind === "listo" ? (
-                            <span className="hint-ok small">✓ pagado</span>
-                          ) : st?.kind === "pagando" ? (
-                            <span className="small muted">pagando…</span>
-                          ) : st?.kind === "error" ? (
-                            <span className="hint-err small" title={st.text}>
-                              falló
+                            <span className="pr-addr">
+                              {e.address ? (
+                                <code title={e.address}>
+                                  {shortAddr(e.address)}
+                                </code>
+                              ) : null}
+                              {e.address && isVerified(e.address) ? (
+                                <span className="pr-ok"> ✓ registrado</span>
+                              ) : (
+                                <button
+                                  className="pr-invite"
+                                  onClick={() =>
+                                    setInviteFor(
+                                      inviteFor === e.id ? null : e.id,
+                                    )
+                                  }
+                                >
+                                  {e.address
+                                    ? "pedir verificación"
+                                    : "⏳ pendiente · Invitar"}
+                                </button>
+                              )}
+                              {problem && e.address && (
+                                <span className="hint-err small">
+                                  {" "}
+                                  · {problem}
+                                </span>
+                              )}
                             </span>
-                          ) : (
-                            <button
-                              className="btn-icon"
-                              title={`Quitar a ${e.name} (${catName(e.categoryId)})`}
-                              disabled={disabled}
-                              onClick={() =>
-                                update({
-                                  ...p,
-                                  employees: p.employees.filter(
-                                    (x) => x.id !== e.id,
-                                  ),
+                            {inviteFor === e.id && (
+                              <InviteBox
+                                link={inviteLink(
+                                  { c: company, n: e.name, i: e.id },
+                                  demo,
+                                )}
+                                name={e.name}
+                                company={company}
+                              />
+                            )}
+                          </td>
+                          <td>
+                            <select
+                              value={e.categoryId}
+                              onChange={(ev) =>
+                                setEmp(e.id, {
+                                  categoryId: ev.target.value,
+                                  rate: undefined,
                                 })
                               }
                             >
-                              ✕
-                            </button>
-                          )}
-                        </td>
-                      </tr>
+                              {p.categories.map((c) => (
+                                <option key={c.id} value={c.id}>
+                                  {c.name}
+                                </option>
+                              ))}
+                            </select>
+                          </td>
+                          <td>
+                            <select
+                              value={e.days}
+                              onChange={(ev) =>
+                                setEmp(e.id, { days: Number(ev.target.value) })
+                              }
+                            >
+                              {[1, 2, 3, 4, 5, 6, 7].map((d) => (
+                                <option key={d} value={d}>
+                                  {d}
+                                </option>
+                              ))}
+                            </select>
+                          </td>
+                          <td>
+                            <input
+                              className="pr-rate"
+                              inputMode="decimal"
+                              value={String(rateOf(p, e)).replace(".", ",")}
+                              onChange={(ev) => {
+                                const v = Number(
+                                  ev.target.value.replace(",", "."),
+                                );
+                                setEmp(e.id, {
+                                  rate:
+                                    Number.isFinite(v) && v > 0 ? v : undefined,
+                                });
+                              }}
+                            />
+                          </td>
+                          <td className="num">
+                            <b>{formatAda(amount, 2)}</b>
+                            <span className="muted small">
+                              {" "}
+                              {e.days}×{num(rateOf(p, e), 2)}×{weeks}
+                            </span>
+                            {adjustText(p, e) && (
+                              <span
+                                className={`pr-adj small ${adjustOf(p, e).days < 0 ? "neg" : "pos"}`}
+                              >
+                                {adjustText(p, e)}
+                              </span>
+                            )}
+                          </td>
+                          <td className="pr-state">
+                            {st?.kind === "listo" ? (
+                              <span className="hint-ok small">✓ pagado</span>
+                            ) : st?.kind === "pagando" ? (
+                              <span className="small muted">pagando…</span>
+                            ) : st?.kind === "error" ? (
+                              <span className="hint-err small" title={st.text}>
+                                falló
+                              </span>
+                            ) : (
+                              <button
+                                className="btn-icon"
+                                title={`Quitar a ${e.name} (${catName(e.categoryId)})`}
+                                disabled={disabled}
+                                onClick={() =>
+                                  update({
+                                    ...p,
+                                    employees: p.employees.filter(
+                                      (x) => x.id !== e.id,
+                                    ),
+                                  })
+                                }
+                              >
+                                ✕
+                              </button>
+                            )}
+                            {active.length > 0 && (
+                              <button
+                                className="pr-live"
+                                title="Ver o cancelar su pago en curso"
+                                onClick={() =>
+                                  setOpenPay(openPay === e.id ? null : e.id)
+                                }
+                              >
+                                ● en curso
+                              </button>
+                            )}
+                          </td>
+                        </tr>
+                        {openPay === e.id && active.length > 0 && (
+                          <tr className="pr-live-row">
+                            <td colSpan={6}>
+                              <p className="small muted">
+                                Si {e.name} va a faltar varios días, cancelá su
+                                pago en curso: se queda con lo que ya ganó y el
+                                resto vuelve a vos. Después le abrís uno nuevo
+                                cuando vuelva.
+                              </p>
+                              {active}
+                            </td>
+                          </tr>
+                        )}
+                      </Fragment>
                     );
                   })}
                 </tbody>
@@ -1429,6 +1509,95 @@ function PayrollPage({
               + Agregar
             </button>
           </div>
+
+          {p.employees.length > 0 && (
+            <div className="att">
+              <div className="att-head">
+                <div>
+                  <b>Asistencia de la semana</b>
+                  <span className="small muted">
+                    Tocá un día para marcarlo: ✓ trabajó, F feriado, Ll lluvia,
+                    E enfermedad, A ausente, · no trabaja ese día. El próximo
+                    pago suma o descuenta la diferencia, y la planilla de ese
+                    empleado vuelve a su semana normal.
+                  </span>
+                </div>
+                <div className="att-paid">
+                  <span className="small">Se pagan igual:</span>
+                  {ABSENCES.map((a) => (
+                    <label key={a} className="small">
+                      <input
+                        type="checkbox"
+                        checked={paidOf(p)[a]}
+                        onChange={(ev) =>
+                          update({
+                            ...p,
+                            paid: { ...paidOf(p), [a]: ev.target.checked },
+                          })
+                        }
+                      />{" "}
+                      {MARKS[a].label}
+                    </label>
+                  ))}
+                </div>
+              </div>
+              <div className="pr-table-wrap">
+                <table className="att-table">
+                  <thead>
+                    <tr>
+                      <th>Empleado</th>
+                      {WEEKDAYS.map((d) => (
+                        <th key={d}>{d}</th>
+                      ))}
+                      <th className="num">Ajuste</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {p.employees.map((e) => {
+                      const adj = adjustOf(p, e);
+                      return (
+                        <tr key={e.id}>
+                          <td>{e.name}</td>
+                          {weekOf(e).map((m, d) => (
+                            <td key={d}>
+                              <button
+                                className={`att-day m-${m}${
+                                  m !== "trabajo" && m !== "franco"
+                                    ? paidOf(p)[
+                                        m as keyof ReturnType<typeof paidOf>
+                                      ]
+                                      ? " paid"
+                                      : " unpaid"
+                                    : ""
+                                }`}
+                                title={`${WEEKDAYS[d]}: ${MARKS[m].label}`}
+                                disabled={disabled}
+                                onClick={() => markDay(e, d)}
+                              >
+                                {MARKS[m].short}
+                              </button>
+                            </td>
+                          ))}
+                          <td className="num">
+                            {adj.days === 0 ? (
+                              <span className="muted small">—</span>
+                            ) : (
+                              <span
+                                className={`pr-adj small ${adj.days < 0 ? "neg" : "pos"}`}
+                              >
+                                {adjustText(p, e)} · {adj.days < 0 ? "−" : "+"}
+                                {num(Math.abs(adj.days) * rateOf(p, e), 2)} ADA
+                              </span>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
         </div>
       </section>
 
@@ -3032,6 +3201,36 @@ function Dashboard({
               onMeta={setMeta}
               run={run}
               note={note}
+              activeFor={(a) => {
+                let pkh = "";
+                try {
+                  pkh = paymentKeyHash(a);
+                } catch {
+                  return [];
+                }
+                return streams
+                  .filter(
+                    (s) =>
+                      s.datum.sender === session.address &&
+                      paymentKeyHash(s.datum.recipient) === pkh,
+                  )
+                  .map((s) => (
+                    <StreamCard
+                      key={s.id}
+                      stream={s}
+                      now={now}
+                      session={session}
+                      paused={config?.paused ?? false}
+                      disabled={!!busy}
+                      nameOf={nameOf}
+                      meta={meta[s.id]}
+                      verified={isVerified(s.datum.recipient)}
+                      role={demo ? role : null}
+                      run={run}
+                      note={note}
+                    />
+                  ));
+              }}
             />
           )}
 

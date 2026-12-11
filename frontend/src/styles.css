@@ -880,3 +880,25 @@ code.addr { word-break: break-all; font-size: 11px; color: var(--text); }
 
 .payroll-hint { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 16px 20px; margin-bottom: 18px; border-left: 4px solid #0f6e5c; }
 .payroll-hint > div { display: flex; flex-direction: column; gap: 3px; }
+
+/* ------------------------------------------------------------ attendance */
+.pr-adj { display: block; font-weight: 600; }
+.pr-adj.neg { color: #b42318; }
+.pr-adj.pos { color: #0f6e5c; }
+.pr-live { display: block; margin-top: 4px; background: none; border: 0; padding: 0; color: #0f6e5c; font-size: 12px; font-weight: 600; cursor: pointer; white-space: nowrap; }
+.pr-live-row td { background: var(--soft); padding: 12px; }
+.pr-live-row p { margin: 0 0 10px; }
+.att { margin-top: 22px; border-top: 1px solid var(--line); padding-top: 18px; display: grid; gap: 12px; }
+.att-head { display: flex; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+.att-head > div:first-child { display: flex; flex-direction: column; gap: 3px; max-width: 520px; }
+.att-paid { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+.att-paid label { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; }
+.att-table { width: 100%; border-collapse: collapse; }
+.att-table th, .att-table td { padding: 5px 4px; text-align: center; font-size: 13px; border-bottom: 1px solid var(--line); }
+.att-table th:first-child, .att-table td:first-child { text-align: left; }
+.att-table td.num, .att-table th.num { text-align: right; }
+.att-day { width: 32px; height: 28px; border-radius: 8px; border: 1px solid var(--line); background: #fff; font-weight: 700; font-size: 12px; cursor: pointer; }
+.att-day.m-trabajo { background: #e6f4ef; color: #0f6e5c; border-color: #bfe3d6; }
+.att-day.m-franco { color: #98a2b3; }
+.att-day.paid { background: #eef4ff; color: #2952cc; border-color: #c7d7fe; }
+.att-day.unpaid { background: #fef3f2; color: #b42318; border-color: #fecdca; }
