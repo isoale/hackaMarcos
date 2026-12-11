@@ -1,7 +1,6 @@
 /**
- * Language of the public pages (landing). Spanish by default; English when
- * the person picks it (remembered in this browser) or their browser asks for
- * it on the first visit.
+ * Language of the public pages (landing). Always Spanish by default; English
+ * only when the person picks it (remembered in this browser).
  */
 import { useEffect, useState } from "react";
 
@@ -14,12 +13,9 @@ function initial(): Lang {
     const saved = localStorage.getItem(KEY);
     if (saved === "es" || saved === "en") return saved;
   } catch {
-    // storage blocked: fall back to the browser language
+    // storage blocked: default
   }
-  return typeof navigator !== "undefined" &&
-    navigator.language?.toLowerCase().startsWith("en")
-    ? "en"
-    : "es";
+  return "es";
 }
 
 export function useLang(): [Lang, (l: Lang) => void] {

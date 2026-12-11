@@ -361,7 +361,11 @@ export function Landing({
           contract.settings(),
           history.refresh().catch(() => null),
         ]);
-        const acct = events ? summarize(events, () => "") : null;
+        const full = events ? summarize(events, () => "") : null;
+        // The history comes from a public indexer and can come back partial.
+        // If it counts fewer payments ever created than are open right now,
+        // it is incomplete: show no history figures rather than wrong ones.
+        const acct = full && full.created >= streams.length ? full : null;
         if (!stop) {
           setLive({
             streams,
