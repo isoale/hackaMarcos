@@ -149,6 +149,23 @@ just build   # Aiken → blueprint, librería off-chain, bundle del frontend
 just test    # 71 tests Aiken + 22 unit tests TS + e2e completo en un devnet efímero
 ```
 
+**Qué testeamos:** los tests son del validador propio de Caudal
+(`on-chain/validators/caudal.ak`), no de la contracts-library. Settings viene
+de la librería de IOG tal cual, sin modificar, y ya trae sus propios tests,
+así que no los repetimos: lo que probamos es cómo Caudal lo **lee** (pausa,
+comisión, tope `max_fee_bps`, valores mal formados). En total:
+
+| Suite | Cantidad | Dónde |
+| --- | --- | --- |
+| Validador Caudal (Aiken), incluidos 19 tests `audit_*` de la revisión de seguridad | 71 | `on-chain/validators/caudal.ak` |
+| Off-chain (armado de transacciones, historial, Settings) | 22 unit + 1 e2e | `off-chain/src/*.test.ts` |
+| Frontend (nómina, asistencia, invitaciones) | 7 | `frontend/src/*.test.ts` |
+
+El CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) corre todo en
+cada push, incluido el e2e en un devnet Yaci **local** dentro del runner: no
+usa preprod ni su faucet público, y cada paso espera a que su transacción esté
+en un bloque antes del siguiente.
+
 El e2e (`off-chain/src/stream.integration.test.ts`) levanta un devnet y recorre
 el ciclo completo: lanzar Settings, crear un stream, un extraño intenta cobrar
 (rechazado), el trabajador cobra, un stream corto se cobra entero después de
@@ -238,13 +255,24 @@ Los valores exactos quedan en `deployments/preprod.json` al correr
 ## Estructura
 
 ```
-on-chain/    Aiken: validator caudal.ak + settings + tests
-off-chain/   TypeScript (MeshJS): librería, CLI y tests (unit + e2e)
-frontend/    Vite + React: contador en vivo, cobrar, cancelar, panel admin
-devnet/      Yaci DevKit: devnet local y efímero para tests
-spec/        Especificación del protocolo
-deployments/ Parámetros públicos de cada despliegue
+on-chain/    Aiken: validator caudal.ak + tests (generado por cardano-init)
+off-chain/   TypeScript (MeshJS): librería, CLI y tests (generado por cardano-init)
+devnet/      Yaci DevKit: devnet local y efímero para tests (generado por cardano-init)
+frontend/    EXTRA · Vite + React: la app web (empresa, trabajador, admin, nómina)
+spec/        EXTRA · especificación del protocolo e invariantes
+docs/        EXTRA · guía de uso, seguridad, FAQ y evidencia de pruebas
+deployments/ EXTRA · parámetros públicos del despliegue en preprod
+.github/     EXTRA · CI (GitHub Actions)
 ```
+
+**Nota para el jurado sobre las carpetas extra.** El proyecto arrancó con
+`cardano-init` (on-chain, off-chain y devnet) y esas carpetas mantienen su
+estructura y sus recetas `just`. Lo que está marcado como EXTRA lo agregamos
+nosotros: `frontend/` es la app web publicada (importa la librería de
+`off-chain/`, no duplica lógica del contrato), y `spec/`, `docs/`,
+`deployments/` y `.github/` son documentación, datos públicos del despliegue y
+CI. Ninguna carpeta extra contiene contratos: el único validador es
+`on-chain/validators/caudal.ak`.
 
 Proyecto generado con [cardano-init](https://github.com/input-output-hk/cardano-init).
 La contracts-library está en beta y no está auditada; Caudal tampoco.

@@ -1,7 +1,10 @@
-# CI: on every push and pull request, check the contract, run the unit tests
-# and build the web app. The end-to-end run on a Yaci devnet needs a local
-# devnet, so it is not part of CI: run `just test` locally (it starts and
-# stops its own devnet); its output is in docs/test-evidence.md.
+# CI, on every push and pull request:
+#   test  check the contract (71 Aiken tests), run the unit tests, build the app.
+#   e2e   start a local Yaci devnet on the runner and run the full off-chain
+#         journey against it (create, claim, final claim, pause, cancel).
+# Nothing here touches preprod or its public faucet: test ADA comes from the
+# local devnet's own top-up endpoint, and every step waits for its transaction
+# to be in a block before the next one.
 name: CI
 
 on:
@@ -60,3 +63,71 @@ jobs:
         run: |
           npm test
           npm run build
+
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Aiken
+        uses: aiken-lang/setup-aiken@v1
+        with:
+          version: v1.1.24
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: off-chain/package-lock.json
+
+      - uses: extractions/setup-just@v2
+
+      - name: Install Yaci DevKit
+        run: npm install -g @bloxbean/yaci-devkit@0.12.0
+
+      # Yaci downloads cardano-node and its components (~2.7 GB) on first use.
+      - name: Cache Yaci binaries
+        id: yaci-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.yaci-cli
+          key: yaci-cli-0.12.0-${{ runner.os }}
+
+      # On a cold cache, start the devnet once and wait for it, so the test's
+      # own 150 s readiness window is not spent downloading.
+      - name: Warm up Yaci (first run only)
+        if: steps.yaci-cache.outputs.cache-hit != 'true'
+        run: |
+          setsid yaci-devkit up --enable-yaci-store > yaci-warmup.log 2>&1 &
+          pid=$!
+          for i in $(seq 1 120); do
+            curl -sf http://localhost:8080/api/v1/blocks/latest > /dev/null && break
+            sleep 5
+          done
+          kill -- -"$pid" 2>/dev/null || true
+          sleep 10
+          pkill -f yaci-cli || true
+          pkill -f cardano-node || true
+          rm -f ~/.yaci-cli/yaci-cli.pid
+          tail -5 yaci-warmup.log
+
+      - name: On-chain · build the blueprint
+        working-directory: on-chain
+        run: |
+          aiken build
+          mkdir -p ../blueprint
+          cp -f plutus.json ../blueprint/plutus.json
+
+      - name: Off-chain · install
+        working-directory: off-chain
+        run: npm ci
+
+      - name: End-to-end on a local Yaci devnet
+        env:
+          CARDANO_INIT_REQUIRE_DEVNET: "1"
+        run: just -f devnet/Justfile test
+
+      - name: Devnet log (on failure)
+        if: failure()
+        run: tail -100 devnet/.yaci-devnet.log || true
