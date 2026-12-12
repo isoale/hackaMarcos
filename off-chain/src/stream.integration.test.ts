@@ -40,7 +40,20 @@ if (requireDevnet && indexerUrl !== "" && !hasBundledBlueprint()) {
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-async function signAndSubmit(built: BuiltTx): Promise<string> {
+// What each transaction of the journey costs on the devnet (same protocol
+// parameters as preprod), printed at the end as a table for the README.
+const costs: { op: string; fee: bigint; mem: bigint; steps: bigint; bytes: number }[] = [];
+
+async function signAndSubmit(built: BuiltTx, op?: string): Promise<string> {
+  if (op) {
+    costs.push({
+      op,
+      fee: built.fee,
+      mem: built.exUnits.mem,
+      steps: built.exUnits.steps,
+      bytes: built.tx.length / 2,
+    });
+  }
   await built.sign();
   await built.submit();
   return built.txHash;
@@ -125,7 +138,7 @@ async function lovelaceOf(provider: YaciProvider, address: string): Promise<bigi
       applyDelay: 0,
       config: { paused: false, feeBps: 30 },
     });
-    await waitForTx(provider, await signAndSubmit(launch.built));
+    await waitForTx(provider, await signAndSubmit(launch.built, "Settings: launch"));
     const settings = new ProtocolSettings({
       provider,
       wallet: employer.wallet,
@@ -157,7 +170,7 @@ async function lovelaceOf(provider: YaciProvider, address: string): Promise<bigi
       start: now,
       end: now + 1_200_000,
     });
-    await waitForTx(provider, await signAndSubmit(create));
+    await waitForTx(provider, await signAndSubmit(create, "Create (100 ADA stream)"));
     const [stream] = await poll(
       () => employerCaudal.listStreams(),
       (s) => s.some((x) => x.id === id),
@@ -181,7 +194,7 @@ async function lovelaceOf(provider: YaciProvider, address: string): Promise<bigi
     const at = await chainTime(provider);
     const { built: claim, amount } = await workerCaudal.claim(stream!, at);
     expect(amount).toBe(accrued(total, stream!.datum.start, stream!.datum.end, at));
-    await waitForTx(provider, await signAndSubmit(claim));
+    await waitForTx(provider, await signAndSubmit(claim, "Claim (partial)"));
     const afterClaim = await poll(
       () => workerCaudal.getStream(id),
       (s) => s !== undefined && s.datum.withdrawn === amount,
@@ -197,7 +210,7 @@ async function lovelaceOf(provider: YaciProvider, address: string): Promise<bigi
       start: shortStart,
       end: shortStart + 15_000,
     });
-    await waitForTx(provider, await signAndSubmit(createShort));
+    await waitForTx(provider, await signAndSubmit(createShort, "Create (short stream)"));
     const short = await poll(
       () => workerCaudal.getStream(shortId),
       (s) => s !== undefined,
@@ -206,7 +219,7 @@ async function lovelaceOf(provider: YaciProvider, address: string): Promise<bigi
     const employerBeforeFinal = await lovelaceOf(provider, employer.address);
     const { built: finalClaim, amount: finalAmount } = await workerCaudal.claim(short!);
     expect(finalAmount).toBe(5_000_000n);
-    await waitForTx(provider, await signAndSubmit(finalClaim));
+    await waitForTx(provider, await signAndSubmit(finalClaim, "Final claim (closes, burns NFT)"));
     await poll(
       () => workerCaudal.listStreams(),
       (s) => !s.some((x) => x.id === shortId),
@@ -218,9 +231,9 @@ async function lovelaceOf(provider: YaciProvider, address: string): Promise<bigi
     // --- Pause: new streams are refused, but the worker can still claim what
     // accrued (claims never read Settings) and the employer can still cancel.
     const proposal = await settings.proposePaused(true);
-    await waitForTx(provider, await signAndSubmit(proposal.built));
+    await waitForTx(provider, await signAndSubmit(proposal.built, "Pause: propose"));
     await waitUntil(provider, proposal.applyAfter);
-    await waitForTx(provider, await signAndSubmit(await settings.apply()));
+    await waitForTx(provider, await signAndSubmit(await settings.apply(), "Pause: apply"));
     expect((await settings.read()).paused).toBe(true);
     await wait(3_000);
     const pausedNow = await chainTime(provider);
@@ -230,7 +243,7 @@ async function lovelaceOf(provider: YaciProvider, address: string): Promise<bigi
 
     const { built: pausedClaim, amount: pausedAmount } = await workerCaudal.claim(afterClaim!);
     expect(pausedAmount).toBeGreaterThan(0n);
-    await waitForTx(provider, await signAndSubmit(pausedClaim));
+    await waitForTx(provider, await signAndSubmit(pausedClaim, "Claim while paused"));
     const afterPausedClaim = await poll(
       () => workerCaudal.getStream(id),
       (s) => s !== undefined && s.datum.withdrawn > afterClaim!.datum.withdrawn,
@@ -239,7 +252,7 @@ async function lovelaceOf(provider: YaciProvider, address: string): Promise<bigi
     const workerBefore = await lovelaceOf(provider, worker.address);
     const { built: cancel, toRecipient } = await employerCaudal.cancel(afterPausedClaim!);
     expect(toRecipient).toBeGreaterThan(0n);
-    await waitForTx(provider, await signAndSubmit(cancel));
+    await waitForTx(provider, await signAndSubmit(cancel, "Cancel (closes, burns NFT)"));
     await poll(
       () => employerCaudal.listStreams(),
       (s) => !s.some((x) => x.id === id),
@@ -247,6 +260,17 @@ async function lovelaceOf(provider: YaciProvider, address: string): Promise<bigi
     // The worker received at least what was owed.
     expect((await lovelaceOf(provider, worker.address)) - workerBefore).toBeGreaterThanOrEqual(
       toRecipient,
+    );
+
+    const ada = (l: bigint) => (Number(l) / 1e6).toFixed(6);
+    console.log(
+      [
+        "| Operation | Fee (ADA) | Memory | CPU steps | Size (bytes) |",
+        "|---|---:|---:|---:|---:|",
+        ...costs.map(
+          (c) => `| ${c.op} | ${ada(c.fee)} | ${c.mem} | ${c.steps} | ${c.bytes} |`,
+        ),
+      ].join("\n"),
     );
   }, 900_000);
 });
