@@ -69,6 +69,22 @@ async function lovelaceOf(provider: YaciProvider, address: string): Promise<bigi
   it("streams, claims, closes on the final claim, pauses (claims still work), and cancels", async () => {
     const provider = new YaciProvider(indexerUrl, adminUrl);
 
+    // The devnet faucet spends its own UTxOs and answers "Topup failed" while
+    // its previous top-up is still pending (seen on slower CI runners). Wait
+    // for each top-up to land, and retry a refused one with backoff.
+    const topup = async (address: string, ada: string, expectUtxos: number) => {
+      for (let attempt = 1; ; attempt++) {
+        try {
+          await provider.addressTopup(address, ada);
+          break;
+        } catch (err) {
+          if (attempt >= 6) throw err;
+          await new Promise((r) => setTimeout(r, 3_000 * attempt));
+        }
+      }
+      await poll(() => provider.fetchAddressUTxOs(address), (u) => u.length >= expectUtxos);
+    };
+
     // Three throwaway wallets, funded from the faucet (amounts in ADA).
     const newWallet = async (fund: boolean) => {
       const brewed = MeshWallet.brew();
@@ -82,9 +98,8 @@ async function lovelaceOf(provider: YaciProvider, address: string): Promise<bigi
       await wallet.init();
       const address = await wallet.getChangeAddress();
       if (fund) {
-        await provider.addressTopup(address, "10"); // collateral-sized
-        await provider.addressTopup(address, "10000");
-        await poll(() => provider.fetchAddressUTxOs(address), (u) => u.length >= 2);
+        await topup(address, "10", 1); // collateral-sized
+        await topup(address, "10000", 2);
       }
       return { wallet, address, words };
     };
