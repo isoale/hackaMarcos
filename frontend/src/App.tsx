@@ -109,8 +109,9 @@ import {
 import { createReviewGate } from "./review";
 import { Landing } from "./Landing";
 
-// One-screen protocol dashboard. Every number is read from the chain (the
-// stream UTxOs, their datums and the Settings UTxO); nothing is simulated.
+// One-screen protocol dashboard. In the real app every number is read from the
+// chain (the stream UTxOs, their datums and the Settings UTxO); with `?demo`
+// the same code runs against an in-browser simulated ledger (src/demo.ts).
 // Deposits, claims, closures and governance changes are detected by diffing
 // the chain state on each refresh, and announced as toasts + activity feed
 // (+ an optional browser notification while the tab is in the background).

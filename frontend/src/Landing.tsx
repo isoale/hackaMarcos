@@ -23,9 +23,9 @@ import {
 } from "./caudal";
 import { type Lang, useLang } from "./lang";
 
-// Public landing page. Like the dashboard, every figure comes from the chain:
-// the live stream UTxOs, the Settings UTxO and the script's transaction history.
-// Nothing here is sample data, and nothing here signs: it only reads.
+// Public landing page. Like the dashboard, every figure comes from the chain
+// (the live stream UTxOs, the Settings UTxO and the script's history), or from
+// the simulated ledger with `?demo`. Nothing here signs: it only reads.
 
 type Live = {
   streams: Stream[];

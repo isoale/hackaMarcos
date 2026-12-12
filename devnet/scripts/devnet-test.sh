@@ -1,19 +1,9 @@
-# Ephemeral Yaci devnet lifecycle for `just test`.
+# `just test`'s end-to-end step: start a throwaway Yaci devnet, wait for its
+# API, run the off-chain integration test against it, and always tear it down.
 #
-# Starts a throwaway devnet, waits until its Blockfrost-compatible API is
-# serving, runs the integration test against it, then ALWAYS tears it down —
-# the whole round-trip from a single `just test`, with no `just dev` first.
-#
-# Degrades gracefully when yaci-devkit is not installed, so CI without it (and
-# the per-tool build/test smoke gate) stays green: the integration test then
-# runs with no devnet and skips itself.
-#
-# Set CARDANO_INIT_REQUIRE_DEVNET=1 to turn every graceful skip into a hard
-# failure. The end-to-end CI smoke test uses this so a green run proves the
-# devnet actually came up and the seam ran — never a vacuous skip.
-#
-# Invoked via `sh scripts/devnet-test.sh` (no exec bit; see the interface
-# contract). Yaci DevKit supports Linux x64 and macOS arm64 (not Windows).
+# Without yaci-devkit installed the test skips, unless
+# CARDANO_INIT_REQUIRE_DEVNET=1 (the default from the root Justfile), which
+# makes that a failure. Yaci DevKit runs on Linux x64 and macOS arm64.
 set -eu
 
 API_URL="http://localhost:8080/api/v1/"

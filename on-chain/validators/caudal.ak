@@ -24,7 +24,7 @@ use helpers.{
 use protocol_settings
 
 // Caudal — streaming payroll. See spec/caudal.md for the full specification
-// and the list of invariants these checks enforce (I1..I12).
+// and the list of invariants these checks enforce (I1..I16).
 //
 // One multi-purpose validator:
 //   - `mint`: the stream NFT policy. Minting (Create) validates the whole new
