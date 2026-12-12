@@ -19,7 +19,7 @@ no la interfaz. Cada punto tiene pruebas negativas que intentan romperlo.
 | La pausa no retiene sueldos | Cobrar y cancelar no leen Settings: funcionan aunque el protocolo esté en pausa o Settings esté mal configurado. |
 | La comisión tiene tope | `max_fee_bps` (1 %) es un parámetro fijo del script. Ni el admin puede pasarlo. La comisión de un pago queda fija al crearlo. |
 
-Lista completa de invariantes (I1–I16): [`spec/caudal.md` §6](../spec/caudal.md#6-invariants).
+Lista completa de invariantes (I1–I18): [`spec/caudal.md` §6](../spec/caudal.md#6-invariants).
 
 ## La clave de administración
 
@@ -54,9 +54,24 @@ hallazgo medio y 5 bajos, todos corregidos y con pruebas `audit_*`:
 | B4 | Baja | La comisión se redondeaba a 0 en pagos muy chicos | La comisión redondea hacia arriba |
 | B5 | Baja | Pagos con credencial de stake eran válidos pero invisibles en la app | Crear exige la dirección del script sin stake |
 
+Una segunda pasada de red team (11-dic, 30 ataques con test) tampoco encontró
+forma de robar fondos. Sus 4 hallazgos están corregidos, con pruebas
+`redteam_*`:
+
+| # | Severidad | Hallazgo | Corrección |
+| --- | --- | --- | --- |
+| R1 | Baja-media | Un trabajador que fuera un script podía perder el pago de una cancelación | Quien paga y quien cobra tienen que ser billeteras normales (I17) |
+| R2 | Baja | Un script con una rama withdraw permisiva dejaba cobrar o cancelar a cualquiera | Igual que R1 (I17) |
+| R3 | Baja | Crear no pedía la firma de quien paga: se podía crear un pago "de" otra empresa | Crear exige la firma de quien paga (I18) |
+| R4 | Baja | Se aceptaba el propio contrato como parte: un pago que nadie puede cobrar | Igual que R1 (I17) |
+
 ## Pruebas
 
-- 71 pruebas del contrato (`aiken check`), entre ellas cobro por un tercero,
+- 92 pruebas del contrato (`aiken check`): las 71 originales, 8 del red team,
+  8 de propiedades con fuzz (nunca se cobra más de lo devengado, cobrado +
+  pagado al cancelar + reembolso = total, lo devengado nunca baja con el
+  tiempo) y 5 de doble satisfacción con varios pagos en una transacción.
+  Entre las originales: cobro por un tercero,
   cobrar el futuro, continuación con otro datum o con tokens basura, dos pagos
   en una transacción, NFT falso, cancelación retroactiva y todo el
   comportamiento de pausa.
@@ -76,6 +91,8 @@ hallazgo medio y 5 bajos, todos corregidos y con pruebas `audit_*`:
 ## Límites conocidos
 
 - Un activo por pago.
+- Quien paga y quien cobra tienen que ser billeteras normales: los pagos a
+  multifirmas o DAOs quedan para una versión siguiente del contrato.
 - Una firma por empleado al pagar la nómina (un pago por transacción).
 - Lo que está en la cadena es público: montos, fechas y direcciones.
 - Sin auditoría formal externa todavía.

@@ -25,8 +25,10 @@ Settings shape: [`on-chain/lib/protocol_settings.ak`](../on-chain/lib/protocol_s
 Sender and recipient are `Address`es. Authorization uses
 `contracts_library/authorization.is_authorized` on the address's **payment
 credential**: a key credential must sign the transaction; a script credential
-must run in it as a withdraw-0. So a stream can be paid by, or to, a multisig,
-a smart wallet or a DAO with no change to Caudal.
+must run in it as a withdraw-0. Today Create only accepts **key** addresses
+(a payment key credential) for both parties (I17), and the sender must sign
+the Create (I18); script parties (multisig, smart wallet, DAO) are future
+work, see §7.
 
 ## 2. Assets
 
@@ -109,7 +111,8 @@ Rules:
    as `("", "")`. Sender and recipient are well-formed (28-byte payment hash;
    no stake credential or an inline 28-byte one; no pointers), the asset policy
    is empty or 28 bytes and the asset name at most 32 bytes (I14): a stream can
-   always be paid out and closed.
+   always be paid out and closed. Both parties have a **key** payment
+   credential (I17), and the transaction is signed by the sender's key (I18).
 4. Its value is **exactly** `deposit lovelace + total of the asset + the NFT`.
 5. If `fee = ceil(total * fee_bps / 10000) > 0`, some output at `treasury`
    holds at least `fee` of the streamed asset. One stream per creation
@@ -201,7 +204,7 @@ applied.
 | I1 | `withdrawn` only increases; a claim must withdraw a positive amount. | Claim rule 4 |
 | I2 | Datum continuity: a claim changes nothing but `withdrawn`. | Claim rule 6 |
 | I3 | Exact value conservation: the stream UTxO holds exactly `deposit + (total - withdrawn) + NFT`; nothing leaves beyond `delta`, nothing (e.g. junk tokens) gets in. | Create rule 4, Claim rule 6 |
-| I4 | Authorization: Claim = recipient, Cancel = sender, Create = anyone funding it. | Claim rule 3, Cancel rule 2 |
+| I4 | Authorization: Claim = recipient, Cancel = sender, Create = sender (I18). | Claim rule 3, Cancel rule 2 |
 | I5 | Never pay more than accrued (floor rounding), and the final claim is exact. | `accrued`, Claim rules 4 and 6 |
 | I6 | Time comes from finite validity bounds chosen against the actor: lower bound for Claim, upper bound for Cancel. Infinite bounds are rejected. | Claim/Cancel `now` |
 | I7 | The continuing output keeps the full script address, stake credential included (no "twin" output elsewhere). | Claim rule 6 |
@@ -214,6 +217,8 @@ applied.
 | I14 | Streams are always closable: well-formed sender/recipient addresses and asset id. | Create rule 3 |
 | I15 | Streams live at the bare script address, so they are always discoverable. | Create rule 3 |
 | I16 | Payouts outside the stream UTxO (Cancel payout, final-claim deposit) carry the stream id as inline datum: no double satisfaction with other contracts. | Claim rule 5, Cancel rule 4 |
+| I17 | Sender and recipient are key addresses: no script party that could reject the I16 tag, authorize through a permissive withdraw-0, or be Caudal itself. | Create rule 3 |
+| I18 | The sender signs the Create: nobody opens a stream in someone else's name. | Create rule 3 |
 
 Each invariant has negative tests in `caudal.ak` (`create_fails_*`,
 `claim_fails_*`, `cancel_fails_*`).
@@ -225,6 +230,10 @@ Each invariant has negative tests in `caudal.ak` (`create_fails_*`,
   immediately). That is the sender's choice and costs only the sender.
 - Anyone can send funds to the script address without the NFT; such UTxOs are
   locked forever. They cannot affect real streams.
+- Stream parties are key addresses only (I17). Paying to or from a multisig,
+  smart wallet or DAO needs a payout datum chosen at creation (so the script
+  can spend what Cancel sends it) and an authorizer that checks signatures in
+  its withdraw-0 branch; that is a contract change for a later version.
 - Settings has a single key authority today. A multi-signature or DAO
   authority needs no change to the stream validator's code (the
   contracts-library accepts a script credential), but the authorities are
@@ -246,3 +255,21 @@ findings and their fixes, each with tests named `audit_*` in `caudal.ak`:
 | B3 | Low | Untagged payouts allowed double satisfaction with other contracts. | Payouts carry the stream id (I16). |
 | B4 | Low | Fee rounded to 0 on tiny streams. | Fee rounds up. |
 | B5 | Low | Streams with a stake credential were valid but invisible to the app. | Create requires the bare script address (I15). |
+
+A second internal red-team pass (11 December 2026, 30 attack tests) also found
+no theft path. Its findings and fixes, with tests named `redteam_*`:
+
+| # | Severity | Finding | Fix |
+|---|---|---|---|
+| R1 | Low-Medium | A script recipient that rejects the I16 tag could lose a Cancel payout. | Parties must be key addresses (I17). |
+| R2 | Low | A script party with a permissive withdraw-0 let anyone claim or cancel. | Parties must be key addresses (I17). |
+| R3 | Low | Create did not require the sender's signature (fake "paid by" streams). | The sender signs Create (I18). |
+| R4 | Low | Caudal's own script was accepted as a party (a stream nobody can claim). | Parties must be key addresses (I17). |
+
+Property tests (`prop_*`, with `aiken-lang/fuzz`) check over random streams
+and instants that accrual stays in `[0, total]`, never exceeds the exact
+share, never decreases over time, and that claimed + paid on cancel + refund
+always equals `total`; and, against the validator, that claiming exactly the
+accrual is accepted while one unit more is rejected (and the same for Cancel).
+Tests `doublesat_*` cover several streams or look-alike UTxOs in one
+transaction.

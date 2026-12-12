@@ -146,7 +146,7 @@ npx tsx src/cli.ts stream cancel <id>                           # empresa
 
 ```bash
 just build   # Aiken → blueprint, librería off-chain, bundle del frontend
-just test    # 71 tests Aiken + 22 unit tests TS + e2e completo en un devnet efímero
+just test    # 92 tests Aiken + 22 unit tests TS + e2e completo en un devnet efímero
 ```
 
 **Qué testeamos:** los tests son del validador propio de Caudal
@@ -157,7 +157,7 @@ comisión, tope `max_fee_bps`, valores mal formados). En total:
 
 | Suite | Cantidad | Dónde |
 | --- | --- | --- |
-| Validador Caudal (Aiken), incluidos 19 tests `audit_*` de la revisión de seguridad | 71 | `on-chain/validators/caudal.ak` |
+| Validador Caudal (Aiken): 19 `audit_*` y 8 `redteam_*` de las revisiones de seguridad, 8 `prop_*` de propiedades con fuzz, 5 `doublesat_*` | 92 | `on-chain/validators/caudal.ak` |
 | Off-chain (armado de transacciones, historial, Settings) | 22 unit + 1 e2e | `off-chain/src/*.test.ts` |
 | Frontend (nómina, asistencia, invitaciones) | 7 | `frontend/src/*.test.ts` |
 
@@ -182,10 +182,44 @@ impaga, depósito insuficiente, datum inválido o por encima del tope de
 comisión, y todo el comportamiento de pausa. Los tests `audit_*` reproducen
 cada hallazgo de una revisión de seguridad interna de diciembre de 2026 (no es
 una auditoría formal externa): ningún robo de fondos encontrado; 1 hallazgo
-medio y 5 bajos, todos corregidos. Detalle en [`spec/caudal.md`](spec/caudal.md) §8.
+medio y 5 bajos, todos corregidos. Una segunda pasada de red team (11-dic)
+encontró 4 hallazgos bajos (R1–R4), corregidos con tests `redteam_*`: crear
+exige la firma de quien paga, y las dos partes tienen que ser billeteras
+normales. Los tests `prop_*` usan fuzzing para probar sobre miles de pagos
+al azar que nunca se cobra más de lo devengado y que cobrado + pagado al
+cancelar + reembolso siempre suma el total. Detalle en
+[`spec/caudal.md`](spec/caudal.md) §8.
 
 La salida real de todas las pruebas, con el devnet obligatorio, está en
 [`docs/test-evidence.md`](docs/test-evidence.md).
+
+## Costos medidos
+
+Cada operación medida en el recorrido e2e sobre un devnet Yaci, que usa los
+mismos parámetros de protocolo que Preprod. Las cifras salen del propio test
+(`off-chain/src/stream.integration.test.ts` imprime la tabla al terminar):
+
+| Operación | Fee (ADA) | Memoria | Pasos de CPU | Tamaño (bytes) |
+| --- | ---: | ---: | ---: | ---: |
+| Crear un pago (100 ADA) | 0,440819 | 410.657 | 145.052.985 | 5.605 |
+| Cobrar (parcial) | 0,417573 | 214.276 | 81.101.919 | 5.439 |
+| Cobro final (cierra el pago y quema el NFT) | 0,408072 | 191.934 | 65.466.297 | 5.278 |
+| Cancelar (cierra el pago y quema el NFT) | 0,408050 | 191.649 | 65.383.372 | 5.278 |
+| Pausar: proponer (Settings) | 0,313313 | 139.431 | 54.621.036 | 3.211 |
+| Pausar: aplicar (Settings) | 0,310160 | 118.606 | 45.250.219 | 3.182 |
+
+Contra los límites de una transacción de Cardano (14.000.000 de memoria,
+10.000.000.000 de pasos de CPU, 16.384 bytes), crear un pago usa 2,9 % de la
+memoria, 1,5 % de la CPU y 34 % del tamaño. Lo que más pesa es el tamaño: cada
+transacción lleva el script completo (unos 4,7 KB). Publicarlo una vez como
+*reference script* bajaría el fee de cada operación en alrededor de un tercio,
+sin tocar el contrato; es la próxima optimización.
+
+**Cuántos pagos entran en una transacción:** uno, a propósito. El contrato
+exige un solo pago por transacción (I9) para que dos pagos nunca compartan un
+mismo cobro o una misma salida (doble satisfacción). Por eso la nómina firma
+una transacción por empleado. Los tests `doublesat_*` prueban que dos pagos
+juntos se rechazan.
 
 ## Gobernanza: hoy y próxima etapa
 

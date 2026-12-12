@@ -60,6 +60,6 @@ README tiene los links a una apertura, un cobro y una cancelación reales.
 El contrato acepta un activo por pago: ADA o un token nativo.
 
 **¿Está auditado?**
-Tiene una revisión de seguridad interna (sin hallazgos de robo de fondos, 6
-hallazgos menores corregidos) y 71 pruebas del contrato. No tiene todavía una
+Tiene dos revisiones de seguridad internas (sin hallazgos de robo de fondos; 10
+hallazgos menores, todos corregidos) y 92 pruebas del contrato, con fuzzing. No tiene todavía una
 auditoría formal externa.
