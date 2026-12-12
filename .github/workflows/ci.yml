@@ -66,6 +66,12 @@ jobs:
           npm test
           npm run build
 
+      - name: Frontend · browser tests (Playwright, simulated demo)
+        working-directory: frontend
+        run: |
+          npx playwright install --with-deps chromium-headless-shell
+          npm run e2e
+
   security:
     runs-on: ubuntu-latest
     steps:

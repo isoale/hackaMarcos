@@ -48,6 +48,15 @@ Admin ──(propone + aplica)──▶ Settings: { pausa, comisión }   ◀─�
   cobra el 0,30 %. La app muestra ese porcentaje efectivo antes de firmar. Más
   un plan SaaS para empresas (panel, reportes, nómina multi-empleado).
 
+- **Pasaporte de ingresos:** el trabajador firma con su wallet una constancia
+  de lo que ganó con Caudal y la descarga como archivo. Cualquiera (un
+  propietario, una financiera) la verifica en `#/pasaporte`: la firma, que sea
+  de este contrato y **cada cifra recalculada desde la cadena**. No mueve
+  fondos ni publica nada; tiene modo privado (solo totales).
+- **Nómina en planilla:** la empresa importa el equipo desde Excel (.xlsx),
+  CSV o **pegando las celdas** copiadas de Excel o Google Sheets, y ve un
+  resumen: cuántos tienen pago activo, cuántos no y cuánto cuesta el período.
+
 La especificación completa, con invariantes y límites conocidos, está en
 [`spec/caudal.md`](spec/caudal.md).
 
@@ -154,7 +163,8 @@ npx tsx src/cli.ts stream cancel <id>                           # empresa
 
 ```bash
 just build   # Aiken → blueprint, librería off-chain, bundle del frontend
-just test    # 92 tests Aiken + 22 unit tests TS + e2e completo en un devnet efímero
+just test    # 92 tests Aiken + 31 unit tests TS + e2e completo en un devnet efímero
+cd frontend && npm test && npm run build && npm run e2e   # 11 unit + 3 de navegador (Playwright)
 ```
 
 **Qué testeamos:** los tests son del validador propio de Caudal
@@ -166,8 +176,9 @@ comisión, tope `max_fee_bps`, valores mal formados). En total:
 | Suite | Cantidad | Dónde |
 | --- | --- | --- |
 | Validador Caudal (Aiken): 19 `audit_*` y 8 `redteam_*` de las revisiones de seguridad, 8 `prop_*` de propiedades con fuzz, 5 `doublesat_*` | 92 | `on-chain/validators/caudal.ak` |
-| Off-chain (armado de transacciones, historial, Settings) | 22 unit + 1 e2e | `off-chain/src/*.test.ts` |
-| Frontend (nómina, asistencia, invitaciones) | 7 | `frontend/src/*.test.ts` |
+| Off-chain (armado de transacciones, historial, Settings, pasaporte de ingresos) | 31 unit + 1 e2e | `off-chain/src/*.test.ts` |
+| Frontend (nómina, asistencia, invitaciones, pegado desde Excel) | 11 | `frontend/src/*.test.ts` |
+| Navegador, en la demo simulada (Playwright): pegar el equipo, firmar y verificar un pasaporte, detectar uno adulterado | 3 | `frontend/e2e/*.spec.ts` |
 
 El CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) corre todo en
 cada push, incluido el e2e en un devnet Yaci **local** dentro del runner: no
@@ -261,6 +272,11 @@ contactos y las pruebas de identidad quedan en el `localStorage` de **tu**
 navegador: no se publican ni viajan a ningún servidor, y se pierden si borrás
 los datos del sitio. Ninguna frase semilla se guarda en el navegador.
 
+El pasaporte de ingresos lo genera y lo comparte el propio trabajador: incluye
+su dirección y, salvo en modo privado, el detalle de cada pago y las
+direcciones de quienes le pagaron. Todo eso ya es público en la cadena; el
+archivo solo lo junta y lo firma.
+
 ## Red y direcciones
 
 La red activa está en [`.env`](.env) (`CARDANO_NETWORK=preprod`). Para preprod
@@ -327,6 +343,13 @@ nosotros: `frontend/` es la app web publicada (importa la librería de
 `deployments/` y `.github/` son documentación, datos públicos del despliegue y
 CI. Ninguna carpeta extra contiene contratos: el único validador es
 `on-chain/validators/caudal.ak`.
+
+**Créditos.** El pasaporte de ingresos, la importación del equipo pegando desde
+Excel con su resumen y la estructura de los tests de navegador vienen de
+[caudal-app](https://github.com/marcoszinga94/caudal-app), de
+[Marcos Zinga](https://github.com/marcoszinga94). Acá están reescritos sobre
+este contrato, su historial y su comisión (0,30 %, mínimo 1 ADA); el contrato,
+las direcciones y la comisión de caudal-app no se usan.
 
 Proyecto generado con [cardano-init](https://github.com/input-output-hk/cardano-init).
 La contracts-library está en beta y no está auditada; Caudal tampoco.
