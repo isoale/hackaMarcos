@@ -12,3 +12,4 @@ export * from "./settings.js";
 export * from "./stream.js";
 export * from "./history.js";
 export * from "./koios.js";
+export * from "./passport.js";

@@ -233,6 +233,38 @@ function parseNumber(s: string): number | undefined {
   return Number.isFinite(n) ? n : NaN;
 }
 
+/** Rows imported at once (a Cardano block fits far fewer payments anyway). */
+export const MAX_IMPORT_ROWS = 500;
+
+export type PayrollOverview = {
+  team: number;
+  /** Employees with a payment running now. */
+  withStream: number;
+  idle: number;
+  /** What one period of the whole payroll costs (lovelace). */
+  periodTotal: bigint;
+};
+
+/**
+ * The employer's view of the team: how many people, how many are being paid
+ * right now and what a period costs. `hasActive` says whether an address has
+ * an active stream from this employer. (Idea from Marcos Zinga's caudal-app.)
+ */
+export function payrollOverview(
+  p: Payroll,
+  hasActive: (address: string) => boolean,
+): PayrollOverview {
+  const withStream = p.employees.filter(
+    (e) => e.address && hasActive(e.address),
+  ).length;
+  return {
+    team: p.employees.length,
+    withStream,
+    idle: p.employees.length - withStream,
+    periodTotal: p.employees.reduce((a, e) => a + amountOf(p, e), 0n),
+  };
+}
+
 export type ImportResult = {
   payroll: Payroll;
   added: number;
@@ -256,10 +288,16 @@ export function importCsv(
   const errors: string[] = [];
   if (lines.length === 0)
     return { payroll: into, added: 0, errors: ["El archivo está vacío."] };
+  if (lines.length > MAX_IMPORT_ROWS + 1)
+    return {
+      payroll: into,
+      added: 0,
+      errors: [`Son demasiadas filas: el máximo es ${MAX_IMPORT_ROWS} por vez.`],
+    };
+  // Cells copied from Excel or Google Sheets arrive separated by tabs.
+  const count = (ch: string) => lines[0].split(ch).length - 1;
   const sep =
-    (lines[0].match(/;/g)?.length ?? 0) >= (lines[0].match(/,/g)?.length ?? 0)
-      ? ";"
-      : ",";
+    count("\t") > 0 ? "\t" : count(";") >= count(",") ? ";" : ",";
   const head = splitLine(lines[0], sep).map(norm);
   const has = head.some((h) => h.startsWith("nombre") || h.startsWith("direc"));
   const col = (names: string[], fallback: number) => {
@@ -288,7 +326,11 @@ export function importCsv(
     const address = get(cAddr);
     const name = get(cName) || `Empleado ${employees.length + 1}`;
     if (!isAddress(address)) {
-      errors.push(`Fila ${at} (${name}): dirección inválida.`);
+      errors.push(
+        /^addr1/.test(address)
+          ? `Fila ${at} (${name}): es una dirección de mainnet; Caudal corre en la red de prueba (addr_test1…).`
+          : `Fila ${at} (${name}): dirección inválida.`,
+      );
       continue;
     }
     if (employees.some((e) => e.address === address)) {

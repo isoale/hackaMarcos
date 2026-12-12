@@ -5,7 +5,9 @@ import {
   amountOf,
   emptyPayroll,
   importCsv,
+  MAX_IMPORT_ROWS,
   type Payroll,
+  payrollOverview,
   periodMs,
   toCsv,
 } from "./payroll.ts";
@@ -123,4 +125,52 @@ test("attendance adjusts the next payment", () => {
     "franco",
   ] as const;
   assert.equal(amountOf(p, { ...base, att: [...extra] }), 440_000_000n);
+});
+
+// Paste from Excel / Google Sheets and the employer overview (ideas from
+// Marcos Zinga's caudal-app, adapted to this payroll).
+
+test("cells pasted from Excel (tab-separated) import like a CSV", () => {
+  const pasted = [
+    "nombre\tdireccion\tcategoria\tdias\tvalor_dia",
+    "Ana\taddr_test1ana\tOficial\t5\t40,5",
+    "Beto\taddr_test1beto\tAyudante\t3\t",
+  ].join("\r\n");
+  const r = importCsv(pasted, emptyPayroll(), ok);
+  assert.equal(r.added, 2);
+  assert.deepEqual(r.errors, []);
+  assert.equal(r.payroll.employees[0].name, "Ana");
+  assert.equal(r.payroll.employees[0].rate, 40.5);
+});
+
+test("a mainnet address gets a clear error", () => {
+  const r = importCsv("Ana;addr1qxyz;Oficial;5;40", emptyPayroll(), ok);
+  assert.equal(r.added, 0);
+  assert.match(r.errors[0], /mainnet/);
+});
+
+test("too many rows are refused at once", () => {
+  const rows = Array.from(
+    { length: MAX_IMPORT_ROWS + 1 },
+    (_, i) => `E${i};addr_test1x${i};Oficial;5;40`,
+  );
+  const r = importCsv(["nombre;direccion;categoria;dias;valor_dia", ...rows].join("\n"), emptyPayroll(), ok);
+  assert.equal(r.added, 0);
+  assert.match(r.errors[0], /demasiadas/);
+});
+
+test("overview counts who is being paid and what a period costs", () => {
+  const base = importCsv(
+    "Ana;addr_test1ana;Oficial;5;40\nBeto;addr_test1beto;Oficial;5;40",
+    emptyPayroll(),
+    ok,
+  ).payroll;
+  const o = payrollOverview(base, (a) => a === "addr_test1ana");
+  assert.equal(o.team, 2);
+  assert.equal(o.withStream, 1);
+  assert.equal(o.idle, 1);
+  assert.equal(
+    o.periodTotal,
+    base.employees.reduce((a, e) => a + amountOf(base, e), 0n),
+  );
 });

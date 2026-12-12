@@ -19,6 +19,7 @@ import {
   summarize,
   TX_TTL_MS,
 } from "../../off-chain/src/index.ts";
+import { PassportCard, PassportVerifier } from "./Passport";
 import {
   availableCip30,
   cip30Wallet,
@@ -93,6 +94,7 @@ import {
   type Employee,
   emptyPayroll,
   importCsv,
+  payrollOverview,
   loadPayroll,
   newId,
   type Payroll,
@@ -252,6 +254,8 @@ export function App() {
 
   if (route.startsWith("#/unirme"))
     return <JoinPage provider={provider} hash={route} />;
+  if (route.startsWith("#/pasaporte"))
+    return <PassportVerifier provider={provider} deployment={deployment} />;
   // The landing always renders; it shows live figures when it can.
   if (!route.startsWith("#/app"))
     return <Landing provider={provider} deployment={deployment} />;
@@ -1078,6 +1082,19 @@ function PayrollPage({
   const short = balance !== null && balance < needed;
   const done = rows.filter((r) => state[r.e.id]?.kind === "listo").length;
 
+  const [paste, setPaste] = useState<string | null>(null);
+  const onPaste = () => {
+    if (!paste?.trim()) return;
+    const r = importCsv(paste, p, isValidAddress);
+    update(r.payroll);
+    setMsgs([
+      `Importé ${r.added} empleado${r.added === 1 ? "" : "s"}.`,
+      ...r.errors,
+    ]);
+    if (r.added > 0) setPaste(null);
+  };
+  const overview = payrollOverview(p, (a) => activeFor(a).length > 0);
+
   const onFile = async (f: File) => {
     let text: string;
     try {
@@ -1230,6 +1247,12 @@ function PayrollPage({
             <button className="btn-ghost" onClick={() => file.current?.click()}>
               Importar Excel / CSV
             </button>
+            <button
+              className="btn-ghost"
+              onClick={() => setPaste(paste === null ? "" : null)}
+            >
+              Pegar desde Excel
+            </button>
             <a
               className="btn-ghost btn-a"
               href="/ejemplos/nomina-constructora.xlsx"
@@ -1302,6 +1325,54 @@ function PayrollPage({
           </div>
         </div>
         <div className="card-body">
+          {p.employees.length > 0 && (
+            <dl className="pr-overview" aria-label="Resumen del equipo">
+              <div>
+                <dt>Equipo</dt>
+                <dd>{overview.team}</dd>
+              </div>
+              <div>
+                <dt>Con pago activo</dt>
+                <dd>
+                  {overview.withStream} / {overview.team}
+                </dd>
+              </div>
+              <div>
+                <dt>Sin pago</dt>
+                <dd>{overview.idle}</dd>
+              </div>
+              <div>
+                <dt>Nómina por {PERIODS[p.period].label.toLowerCase()}</dt>
+                <dd>{formatAda(overview.periodTotal, 2)} ADA</dd>
+              </div>
+            </dl>
+          )}
+          {paste !== null && (
+            <div className="pr-paste">
+              <label>
+                Copiá las celdas en Excel o Google Sheets (con la fila de
+                títulos) y pegalas acá
+                <textarea
+                  rows={5}
+                  value={paste}
+                  onChange={(e) => setPaste(e.target.value)}
+                  placeholder={"nombre\tdireccion\tcategoria\tdias\tvalor_dia"}
+                />
+              </label>
+              <div className="row">
+                <button
+                  className="btn-primary"
+                  disabled={!paste.trim()}
+                  onClick={onPaste}
+                >
+                  Importar lo pegado
+                </button>
+                <button className="btn-ghost" onClick={() => setPaste(null)}>
+                  Cancelar
+                </button>
+              </div>
+            </div>
+          )}
           <p className="small muted">
             Subí tu Excel (.xlsx) o un CSV con las columnas nombre, direccion,
             categoria, dias (por semana) y valor_dia (en ADA; si falta, usa el
@@ -3250,6 +3321,15 @@ function Dashboard({
                 </div>
                 <div className="col-side">{sideColumn}</div>
               </div>
+              {view === "worker" && session && (
+                <PassportCard
+                  events={history}
+                  wallet={session.wallet}
+                  address={session.address}
+                  scriptAddress={session.caudal.scriptAddress}
+                  policyId={session.caudal.policyId}
+                />
+              )}
             </>
           )}
 

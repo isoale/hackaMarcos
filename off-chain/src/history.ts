@@ -16,6 +16,9 @@ export type HistoryEvent = {
   id: string;
   sender: string;
   recipient: string;
+  /** The stream's schedule (POSIX ms), on every event of that stream. */
+  start: number;
+  end: number;
   /** create: the total locked to stream. */
   total: bigint;
   /** create: the refundable deposit locked. complete/cancel: deposit returned. */
@@ -84,6 +87,8 @@ export function classifyTx(
     id,
     sender: d.sender,
     recipient: d.recipient,
+    start: d.start,
+    end: d.end,
     total: 0n,
     deposit: 0n,
     fee: 0n,
