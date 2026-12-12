@@ -1,5 +1,7 @@
 # CI, on every push and pull request:
-#   test  check the contract (71 Aiken tests), run the unit tests, build the app.
+#   test  check the contract (92 Aiken tests), run the unit tests, build the app.
+#   security  secret scan of the whole git history (gitleaks) and npm audit
+#         of what the app ships (runtime dependencies).
 #   e2e   start a local Yaci devnet on the runner and run the full off-chain
 #         journey against it (create, claim, final claim, pause, cancel).
 # Nothing here touches preprod or its public faucet: test ADA comes from the
@@ -33,7 +35,7 @@ jobs:
             off-chain/package-lock.json
             frontend/package-lock.json
 
-      - name: On-chain · aiken check (71 tests)
+      - name: On-chain · aiken check (92 tests)
         working-directory: on-chain
         run: aiken check
 
@@ -63,6 +65,32 @@ jobs:
         run: |
           npm test
           npm run build
+
+  security:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # gitleaks scans every commit, not just the last one
+
+      - name: Secret scan (gitleaks)
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      # Fails on any high or critical advisory in a runtime dependency (dev
+      # tooling is not deployed).
+      - name: npm audit · off-chain
+        working-directory: off-chain
+        run: npm audit --omit=dev --audit-level=high
+
+      - name: npm audit · frontend
+        working-directory: frontend
+        run: npm audit --omit=dev --audit-level=high
 
   e2e:
     runs-on: ubuntu-latest
