@@ -1,6 +1,7 @@
 use aiken/collection/dict
 use aiken/collection/list
 use aiken/crypto.{blake2b_256}
+use aiken/fuzz
 use aiken/interval.{Finite}
 use aiken/primitive/bytearray
 use cardano/address.{Address, Inline, Pointer, Script, VerificationKey}
@@ -280,6 +281,16 @@ fn validate_create(
   // has valid lengths.
   expect well_formed_address(datum.sender)
   expect well_formed_address(datum.recipient)
+  // I17 — both parties are key addresses (red-team R1, R2, R4). A script
+  // party could make a Cancel payout unspendable (it may not accept the
+  // stream-id tag), could authorize through a permissive withdraw-0 branch,
+  // or could be this very script (never able to claim). Script parties
+  // (multisig, DAO) are future work: see spec "Known limitations".
+  expect VerificationKey(sender_key) = datum.sender.payment_credential
+  expect VerificationKey(_) = datum.recipient.payment_credential
+  // I18 — the sender signs its own stream (red-team R3): nobody can open a
+  // stream that shows up as paid "by" someone else.
+  expect list.has(tx.extra_signatories, sender_key)
   let policy_len = bytearray.length(datum.asset_policy)
   expect policy_len == 0 || policy_len == 28
   expect bytearray.length(datum.asset_name) <= 32
@@ -568,6 +579,7 @@ fn create_tx(datum: StreamDatum) -> Transaction {
   Transaction {
     ..placeholder,
     inputs: [wallet_input(5, sender_address(), 2_000_000_000)],
+    extra_signatories: [sender_pkh],
     mint: from_asset(test_stream_hash, token(), 1),
     outputs: [
       stream_utxo(datum),
@@ -1395,5 +1407,266 @@ test audit_ok_cancel_by_attacker_fails() fail {
     base_datum(),
     Cancel,
     cancel_tx(base_datum(), 1_400_000, 1_500_000, 500_000_000, attacker_pkh),
+  )
+}
+
+// --- Red-team 11-dic: R1–R4 ---------------------------------------------------
+// R1/R2/R4: stream parties must be key addresses (I17). R3: the sender signs
+// its own stream (I18). Each attack below was ACCEPTED before the fix.
+
+const other_script = #"77777777777777777777777777777777777777777777777777777777"
+
+test redteam_r3_create_fails_signed_by_someone_else() fail {
+  // An attacker funds and signs a stream that claims to come from `sender`.
+  run_mint(
+    Create { seed: seed_ref },
+    Transaction { ..create_tx(base_datum()), extra_signatories: [attacker_pkh] },
+  )
+}
+
+test redteam_r3_create_fails_signed_only_by_recipient() fail {
+  run_mint(
+    Create { seed: seed_ref },
+    Transaction {
+      ..create_tx(base_datum()),
+      extra_signatories: [recipient_pkh],
+    },
+  )
+}
+
+test redteam_r3_create_fails_without_signatures() fail {
+  run_mint(
+    Create { seed: seed_ref },
+    Transaction { ..create_tx(base_datum()), extra_signatories: [] },
+  )
+}
+
+test redteam_r1_r2_create_fails_with_script_recipient() fail {
+  // R1: a script recipient may not accept the stream-id tag, locking a Cancel
+  // payout. R2: its withdraw-0 branch may authorize anyone.
+  let datum = StreamDatum {
+    ..base_datum(),
+    recipient: Address(Script(other_script), None),
+  }
+  run_mint(Create { seed: seed_ref }, create_tx(datum))
+}
+
+test redteam_r2_create_fails_with_script_sender() fail {
+  let datum = StreamDatum {
+    ..base_datum(),
+    sender: Address(Script(other_script), None),
+  }
+  run_mint(Create { seed: seed_ref }, create_tx(datum))
+}
+
+test redteam_r4_create_fails_with_caudal_as_recipient() fail {
+  // Caudal's own script can never authorize a claim: the stream would be dead.
+  let datum = StreamDatum {
+    ..base_datum(),
+    recipient: Address(Script(test_stream_hash), None),
+  }
+  run_mint(Create { seed: seed_ref }, create_tx(datum))
+}
+
+test redteam_r4_create_fails_with_caudal_as_sender() fail {
+  let datum = StreamDatum {
+    ..base_datum(),
+    sender: Address(Script(test_stream_hash), None),
+  }
+  run_mint(Create { seed: seed_ref }, create_tx(datum))
+}
+
+test redteam_create_ok_key_recipient_with_script_stake() {
+  // Only the payment part must be a key; a script stake credential is fine.
+  let datum = StreamDatum {
+    ..base_datum(),
+    recipient: Address(
+      VerificationKey(recipient_pkh),
+      Some(Inline(Script(other_script))),
+    ),
+  }
+  run_mint(Create { seed: seed_ref }, create_tx(datum))
+}
+
+// --- Properties (fuzz) --------------------------------------------------------
+// Random streams: total up to 10^15 units, start up to ~63 years of ms,
+// duration from 1 ms to ~1.3 years, `now` up to ~1.6 years either side.
+
+fn stream_case() -> Fuzzer<(Int, Int, Int, Int)> {
+  fuzz.tuple4(
+    fuzz.int_between(1, 1_000_000_000_000_000),
+    fuzz.int_between(0, 2_000_000_000_000),
+    fuzz.int_between(1, 40_000_000_000),
+    fuzz.int_between(-50_000_000_000, 50_000_000_000),
+  )
+}
+
+test prop_accrued_is_between_zero_and_total(c via stream_case()) {
+  let (total, start, dur, offset) = c
+  let a = accrued(total, start, start + dur, start + offset)
+  a >= 0 && a <= total
+}
+
+test prop_accrued_never_pays_more_than_exact_share(c via stream_case()) {
+  // a <= total * elapsed / duration over the reals: a * dur <= total * elapsed.
+  let (total, start, dur, offset) = c
+  let a = accrued(total, start, start + dur, start + offset)
+  if offset <= 0 {
+    a == 0
+  } else if offset >= dur {
+    a == total
+  } else {
+    a * dur <= total * offset
+  }
+}
+
+test prop_accrued_is_monotonic_in_time(
+  c via fuzz.both(stream_case(), fuzz.int_between(0, 50_000_000_000)),
+) {
+  let ((total, start, dur, offset), later) = c
+  let end = start + dur
+  accrued(total, start, end, start + offset) <= accrued(
+    total,
+    start,
+    end,
+    start + offset + later,
+  )
+}
+
+test prop_claim_then_cancel_conserves_the_total(
+  c via fuzz.both(stream_case(), fuzz.int_between(0, 50_000_000_000)),
+) {
+  // Claim at t1, cancel at t2 >= t1: claimed + paid on cancel + refund == total,
+  // and every part is non-negative.
+  let ((total, start, dur, offset), later) = c
+  let end = start + dur
+  let claimed = accrued(total, start, end, start + offset)
+  let owed = accrued(total, start, end, start + offset + later) - claimed
+  let refund = total - claimed - owed
+  claimed >= 0 && owed >= 0 && refund >= 0 && claimed + owed + refund == total
+}
+
+// Against the validator itself, at a random instant of the fixture stream.
+
+test prop_claim_of_exact_accrual_is_accepted(
+  now via fuzz.int_between(1_000_001, 1_999_999),
+) {
+  let d = base_datum()
+  run_spend(
+    d,
+    Claim,
+    claim_tx(d, now, accrued(d.total, d.start, d.end, now), recipient_pkh),
+  )
+}
+
+test prop_claim_of_one_unit_more_is_rejected(
+  now via fuzz.int_between(1_000_001, 1_999_999),
+) fail {
+  let d = base_datum()
+  run_spend(
+    d,
+    Claim,
+    claim_tx(d, now, accrued(d.total, d.start, d.end, now) + 1, recipient_pkh),
+  )
+}
+
+test prop_cancel_paying_the_accrual_is_accepted(
+  upper via fuzz.int_between(1_000_001, 1_999_999),
+) {
+  let d = base_datum()
+  run_spend(
+    d,
+    Cancel,
+    cancel_tx(
+      d,
+      upper - 1_000,
+      upper,
+      accrued(d.total, d.start, d.end, upper),
+      sender_pkh,
+    ),
+  )
+}
+
+test prop_cancel_paying_one_unit_less_is_rejected(
+  upper via fuzz.int_between(1_000_001, 1_999_999),
+) fail {
+  let d = base_datum()
+  run_spend(
+    d,
+    Cancel,
+    cancel_tx(
+      d,
+      upper - 1_000,
+      upper,
+      accrued(d.total, d.start, d.end, upper) - 1,
+      sender_pkh,
+    ),
+  )
+}
+
+// --- Double satisfaction and several streams in one transaction ---------------
+
+test doublesat_cancel_fails_with_two_streams_in_one_tx() fail {
+  // Cancel two streams with a single payout: rejected (I9).
+  let d = base_datum()
+  let other = Input {
+    output_reference: mock_output_reference(1),
+    output: stream_utxo(d),
+  }
+  let tx = cancel_tx(d, 1_400_000, 1_500_000, 500_000_000, sender_pkh)
+  run_spend(d, Cancel, Transaction { ..tx, inputs: [stream_input(d), other] })
+}
+
+test doublesat_claim_fails_next_to_a_look_alike_script_utxo() fail {
+  // A fake UTxO at the script address (no NFT) spent alongside a real claim.
+  let d = base_datum()
+  let fake = Input {
+    output_reference: mock_output_reference(7),
+    output: pay(stream_address(), 50_000_000),
+  }
+  let tx = claim_tx(d, 1_500_000, 500_000_000, recipient_pkh)
+  run_spend(d, Claim, Transaction { ..tx, inputs: [stream_input(d), fake] })
+}
+
+test doublesat_claim_and_cancel_of_two_streams_fail() fail {
+  // Claim one stream while cancelling another in the same transaction.
+  let d = base_datum()
+  let second = Input {
+    output_reference: mock_output_reference(1),
+    output: stream_utxo(StreamDatum { ..d, withdrawn: 100_000_000 }),
+  }
+  let tx = claim_tx(d, 1_500_000, 500_000_000, recipient_pkh)
+  run_spend(
+    d,
+    Claim,
+    Transaction {
+      ..tx,
+      inputs: [stream_input(d), second],
+      extra_signatories: [recipient_pkh, sender_pkh],
+    },
+  )
+}
+
+test doublesat_create_fails_minting_a_second_stream() fail {
+  // Two stream NFTs in one Create: one fee payment cannot cover two streams.
+  let tx = create_tx(base_datum())
+  run_mint(
+    Create { seed: seed_ref },
+    Transaction {
+      ..tx,
+      mint: from_asset(test_stream_hash, token(), 1)
+        |> add(test_stream_hash, "second", 1),
+    },
+  )
+}
+
+test doublesat_cancel_payout_cannot_be_the_senders_refund() fail {
+  // The recipient's payout must be its own tagged output, not the sender's.
+  let d = base_datum()
+  let tx = cancel_tx(d, 1_400_000, 1_500_000, 500_000_000, sender_pkh)
+  run_spend(
+    d,
+    Cancel,
+    Transaction { ..tx, outputs: [pay(sender_address(), d.deposit + d.total)] },
   )
 }

@@ -327,6 +327,15 @@ export class CaudalContract {
     }
 
     const { utxos, changeAddress } = await this.builder.readPayer(this.wallet);
+    // I17: both parties must be key addresses (no script, no Caudal itself).
+    for (const [who, addr] of [
+      ["sender", changeAddress],
+      ["recipient", args.recipient],
+    ] as const) {
+      if (!deserializeAddress(addr).pubKeyHash) {
+        throw new Error(`The ${who} must be a regular wallet address (not a script).`);
+      }
+    }
     const seed = utxos[0];
     if (seed === undefined) throw new Error("No UTxOs found in wallet");
     const id = streamTokenName(seed);
@@ -366,6 +375,8 @@ export class CaudalContract {
         label: "stream",
       }),
       referenceInput({ utxo: config.utxo, label: "settings" }),
+      // I18: the sender signs its own stream (required signer).
+      guard.pubKey({ address: changeAddress }),
     ];
     if (fee > 0n) {
       parts.push(
