@@ -598,6 +598,18 @@ function ReviewModal({
 
 const fullAddr = (a: string) => <code className="addr">{a}</code>;
 
+/**
+ * " (5 % de este pago: se aplica el mínimo de 1 ADA)" when the 1 ADA minimum
+ * makes the fee weigh more than the nominal rate; "" otherwise.
+ */
+function effectiveFeeNote(fee: bigint, total: bigint, feeBps: number): string {
+  if (total <= 0n || fee <= 0n) return "";
+  const nominal = (total * BigInt(feeBps) + 9_999n) / 10_000n;
+  if (fee <= nominal) return "";
+  const share = Number((fee * 10_000n) / total) / 100;
+  return ` (${share.toLocaleString("es-AR", { maximumFractionDigits: 2 })} % de este pago: se aplica el mínimo de 1 ADA)`;
+}
+
 // ------------------------------------------------------------------ payroll
 type RowState = {
   kind: "pagando" | "listo" | "error";
@@ -2993,7 +3005,7 @@ function Dashboard({
             <i />{" "}
             {SIM ? (
               <>
-                <b>DEMO</b> · simulado, sin blockchain
+                <b>DEMO</b> · simulación local, no publica transacciones
               </>
             ) : (
               <>
@@ -4101,8 +4113,8 @@ function EnterDemo({ onEnter }: { onEnter: (a: Access) => void }) {
             </div>
             <ul className="ep-facts">
               <li>
-                <Icon name="info" size={16} /> Sin wallet, sin blockchain, sin
-                plata real
+                <Icon name="info" size={16} /> Simulación local del contrato:
+                no publica transacciones, sin wallet ni plata real
               </li>
               <li>
                 <Icon name="lock" size={16} /> Las claves demo son públicas:
@@ -4491,7 +4503,7 @@ function CreateStream({
           ["Ritmo", `${num(perHour, 4)} ADA por hora`],
           [
             `Comisión del protocolo (${pct(config.feeBps)}, mín. 1 ADA)`,
-            `${formatAda(fee, 2)} ADA`,
+            `${formatAda(fee, 2)} ADA${effectiveFeeNote(fee, total, config.feeBps)}`,
           ],
           [
             "Depósito reembolsable",
@@ -4680,7 +4692,14 @@ function CreateStream({
               <Icon name="info" size={16} /> Comisión ({pct(config.feeBps)},
               mín. 1 ADA)
             </dt>
-            <dd>{formatAda(fee, 2)} ADA</dd>
+            <dd>
+              {formatAda(fee, 2)} ADA
+              {total > 0n && (
+                <small className="muted">
+                  {effectiveFeeNote(fee, total, config.feeBps)}
+                </small>
+              )}
+            </dd>
           </div>
           <div>
             <dt>

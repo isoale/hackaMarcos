@@ -32,7 +32,8 @@ type ApiAmount = { unit: string; quantity: string };
 type ApiIo = {
   address: string;
   amount: ApiAmount[];
-  inline_datum?: string | null;
+  /** CBOR hex, or the datum already decoded to Plutus JSON. */
+  inline_datum?: string | object | null;
   collateral?: boolean;
   reference?: boolean;
 };

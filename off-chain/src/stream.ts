@@ -177,9 +177,10 @@ function bytes(v: PlutusJson | undefined): string {
   return v.bytes;
 }
 
-/** Decode a stream UTxO's inline datum (CBOR hex). */
-export function decodeStreamDatum(datumCbor: string, networkId: number): StreamDatum {
-  const json = deserializeDatum<PlutusJson>(datumCbor);
+/** Decode a stream UTxO's inline datum: CBOR hex, or already-decoded Plutus JSON. */
+export function decodeStreamDatum(datum: string | object, networkId: number): StreamDatum {
+  const json =
+    typeof datum === "string" ? deserializeDatum<PlutusJson>(datum) : (datum as PlutusJson);
   const f = json.fields ?? [];
   if (Number(json.constructor) !== 0 || f.length !== 9) {
     throw new Error("not a Caudal stream datum");

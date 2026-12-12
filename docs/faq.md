@@ -25,7 +25,9 @@ con 24 h de aviso. No puede tocar los fondos de ningún pago. Detalle en
 
 **¿Cuánto cuesta?**
 Una comisión de 0,3 % (mínimo 1 ADA) al abrir el pago, más el costo de red de
-cada transacción. Cobrar no paga comisión. La empresa deja 3 ADA de depósito
+cada transacción. Por el mínimo, en pagos chicos pesa más: en uno de 20 ADA es
+1 ADA (5 %), en uno de 100 ADA es 1 %, y desde unos 334 ADA es el 0,3 %. La app
+lo muestra antes de firmar. Cobrar no paga comisión. La empresa deja 3 ADA de depósito
 que vuelven al cerrar el pago.
 
 **¿Necesito una cuenta?**

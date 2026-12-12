@@ -66,7 +66,7 @@ const TX = {
     ctaReal: `Abrir la app en ${NET_HUMAN}`,
     ctaRealNote: "Con tu wallet (Lace o Eternl), en la red de prueba",
     ctaDemo: "Probar la demo",
-    ctaDemoNote: "Sin wallet ni blockchain, todo simulado en tu navegador",
+    ctaDemoNote: "Simulación local del contrato en tu navegador: no publica transacciones",
     ctaHow: "Ver cómo funciona",
     youAreDemo:
       "Estás en la demo simulada: nada de esto está en la blockchain.",
@@ -94,7 +94,7 @@ const TX = {
     claimed: "Cobrado",
     readOnly: "Solo lectura",
     readOnlyTitle: "Esta tarjeta solo muestra datos",
-    footSim: "Pago de ejemplo de la demo simulada (sin blockchain).",
+    footSim: "Pago de ejemplo de la demo: una simulación local del contrato que no publica transacciones.",
     footReal:
       "Pago real, leído de la cadena ahora mismo. Esta página solo mira: no firma ni mueve fondos.",
     viewTx: "Verlo en el explorador ↗",
@@ -141,7 +141,7 @@ const TX = {
     g4t: "Solo el dueño de cada rol firma",
     g4: "Cobra solo el trabajador y cancela solo la empresa. Un pago falso sin su NFT no se puede gastar como si fuera real.",
     g5t: "Una clave de administración, con límites",
-    g5: "Hoy una sola clave puede pausar los pagos nuevos y cambiar la comisión. Cada cambio se anuncia y recién se aplica 24 h después, la comisión tiene un tope fijo del 1 % y esa clave no puede mover los fondos de ningún pago.",
+    g5: "Hoy una sola clave puede pausar los pagos nuevos y cambiar la comisión. Cada cambio se anuncia y recién se aplica 24 h después, la comisión tiene un tope fijo del 1 % y esa clave no puede mover los fondos de ningún pago. Es una sola clave, no una multifirma: el time-lock y el tope limitan lo que puede hacer, pero no la convierten en una.",
     g6t: "Todo es verificable",
     contract: "Contrato",
     createdN: (n: number) => ` ${n} pagos creados en ${NET_HUMAN}.`,
@@ -159,8 +159,10 @@ const TX = {
     q3: "¿Qué pasa si el protocolo se pausa?",
     a3: "No se pueden abrir pagos nuevos. Los que ya existen siguen corriendo: el trabajador cobra lo ganado y la empresa puede cancelar. Ni el administrador puede congelar sueldos ya devengados.",
     q4: "¿Cuánto cuesta?",
-    a4: (fee: string) =>
-      `Una comisión única al abrir el pago (${fee}, con tope fijo en el contrato) más el costo de red de cada transacción. Cobrar no paga comisión. La empresa deja un depósito chico (3 ADA) que vuelve cuando el pago se cierra.`,
+    a4: (fee: string, small: string) =>
+      `Una comisión única al abrir el pago (${fee}, con tope fijo en el contrato) más el costo de red de cada transacción. ${small} Cobrar no paga comisión. La empresa deja un depósito chico (3 ADA) que vuelve cuando el pago se cierra.`,
+    feeSmall: (pct20: string, pct100: string, from: string) =>
+      `La comisión nunca baja de 1 ADA, así que pesa más en pagos chicos: en uno de 20 ADA es 1 ADA (${pct20} del pago), en uno de 100 ADA ${pct100}, y recién desde ${from} ADA se cobra el porcentaje nominal.`,
     q5: "¿Necesito una cuenta?",
     a5: SIM
       ? "No hay usuario ni contraseña: tu identidad es tu wallet. En la demo simulada hay billeteras de prueba para empresa, trabajador y admin."
@@ -194,7 +196,7 @@ const TX = {
     ctaRealNote: "With your wallet (Lace or Eternl), on the test network",
     ctaDemo: "Try the demo",
     ctaDemoNote:
-      "No wallet, no blockchain: everything simulated in your browser",
+      "A local simulation of the contract in your browser: publishes no transactions",
     ctaHow: "See how it works",
     youAreDemo:
       "You are in the simulated demo: none of this is on the blockchain.",
@@ -221,7 +223,7 @@ const TX = {
     claimed: "Claimed",
     readOnly: "Read only",
     readOnlyTitle: "This card only shows data",
-    footSim: "Sample payment from the simulated demo (no blockchain).",
+    footSim: "Sample payment from the demo: a local simulation of the contract that publishes no transactions.",
     footReal:
       "A real payment, read from the chain right now. This page only looks: it signs nothing and moves no funds.",
     viewTx: "View it on the explorer ↗",
@@ -265,7 +267,7 @@ const TX = {
     g4t: "Only the right person signs",
     g4: "Only the worker claims and only the employer cancels. A fake payment without its NFT cannot be spent as a real one.",
     g5t: "One admin key, with limits",
-    g5: "Today a single key can pause new payments and change the fee. Every change is announced and only applies 24 h later, the fee has a fixed 1 % cap, and that key cannot move the funds of any payment.",
+    g5: "Today a single key can pause new payments and change the fee. Every change is announced and only applies 24 h later, the fee has a fixed 1 % cap, and that key cannot move the funds of any payment. It is one key, not a multisig: the time-lock and the cap limit what it can do, but do not make it one.",
     g6t: "Everything is verifiable",
     contract: "Contract",
     createdN: (n: number) => ` ${n} payments created on ${NET_HUMAN}.`,
@@ -282,8 +284,10 @@ const TX = {
     q3: "What happens if the protocol is paused?",
     a3: "No new payments can be opened. Existing ones keep running: the worker claims what they earned and the employer can cancel. Not even the admin can freeze salaries already earned.",
     q4: "How much does it cost?",
-    a4: (fee: string) =>
-      `A one-off fee when the payment is opened (${fee}, capped by the contract) plus the network cost of each transaction. Claiming pays no fee. The employer leaves a small deposit (3 ADA) that comes back when the payment closes.`,
+    a4: (fee: string, small: string) =>
+      `A one-off fee when the payment is opened (${fee}, capped by the contract) plus the network cost of each transaction. ${small} Claiming pays no fee. The employer leaves a small deposit (3 ADA) that comes back when the payment closes.`,
+    feeSmall: (pct20: string, pct100: string, from: string) =>
+      `The fee is never below 1 ADA, so it weighs more on small payments: on a 20 ADA payment it is 1 ADA (${pct20} of it), on 100 ADA it is ${pct100}, and only from ${from} ADA up is the nominal rate charged.`,
     q5: "Do I need an account?",
     a5: SIM
       ? "There is no username or password: your wallet is your identity. The simulated demo has test wallets for employer, worker and admin."
@@ -307,6 +311,15 @@ const TX = {
 type Texts = (typeof TX)["es"];
 
 const locale = (lang: Lang) => (lang === "en" ? "en-US" : "es-AR");
+
+/** Rejects if `p` has not settled after `ms` milliseconds. */
+function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`No answer after ${ms / 1000} s`)), ms);
+  });
+  return Promise.race([p, timeout]).finally(() => clearTimeout(timer));
+}
 
 export function Landing({
   provider,
@@ -356,11 +369,17 @@ export function Landing({
           treasury: deployment.treasury,
           networkId,
         });
-        const [streams, settings, events] = await Promise.all([
-          contract.listStreams(),
-          contract.settings(),
-          history.refresh().catch(() => null),
-        ]);
+        // A public indexer can hang without answering: give up after 20 s so
+        // the page shows the error and "Retry" instead of loading forever.
+        const [streams, settings, events] = await withTimeout(
+          Promise.all([
+            contract.listStreams(),
+            contract.settings(),
+            // History is optional: if it is slow, show the rest without it.
+            withTimeout(history.refresh(), 15_000).catch(() => null),
+          ]),
+          20_000,
+        );
         const full = events ? summarize(events, () => "") : null;
         // The history comes from a public indexer and can come back partial.
         // If it counts fewer payments ever created than are open right now,
@@ -412,6 +431,18 @@ export function Landing({
   const fee = live
     ? `${(live.feeBps / 100).toLocaleString(locale(lang), { maximumFractionDigits: 2 })} % (${t.minFee})`
     : "0,3 %";
+  // What the 1 ADA minimum fee means in practice, at the live rate.
+  const bps = live?.feeBps ?? 30;
+  const share = (adaAmount: number) =>
+    `${(Math.max((adaAmount * bps) / 10_000, 1) / adaAmount * 100).toLocaleString(locale(lang), { maximumFractionDigits: 2 })} %`;
+  const feeSmall =
+    bps > 0
+      ? t.feeSmall(
+          share(20),
+          share(100),
+          Math.ceil(10_000 / bps).toLocaleString(locale(lang)),
+        )
+      : "";
   const scriptAddress =
     live?.scriptAddress ?? deployment?.derived?.streamAddress ?? null;
   const explorerHref =
@@ -741,7 +772,7 @@ export function Landing({
             </details>
             <details>
               <summary>{t.q4}</summary>
-              <p>{t.a4(fee)}</p>
+              <p>{t.a4(fee, feeSmall)}</p>
             </details>
             <details>
               <summary>{t.q5}</summary>

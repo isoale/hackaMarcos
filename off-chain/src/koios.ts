@@ -20,7 +20,8 @@ type KoiosIo = {
     asset_name: string | null;
     quantity: string;
   }[];
-  inline_datum?: { bytes: string } | null;
+  /** Koios may send `bytes: null` and only the decoded `value`. */
+  inline_datum?: { bytes?: string | null; value?: object | null } | null;
   payment_addr: { bech32: string };
 };
 type KoiosTx = { tx_hash: string; inputs: KoiosIo[]; outputs: KoiosIo[] };
@@ -34,7 +35,7 @@ const toIo = (io: KoiosIo) => ({
       quantity: a.quantity,
     })),
   ],
-  inline_datum: io.inline_datum?.bytes ?? null,
+  inline_datum: io.inline_datum?.bytes ?? io.inline_datum?.value ?? null,
 });
 
 /** A `{ get(path) }` source for `StreamHistory`, backed by Koios. */

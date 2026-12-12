@@ -42,7 +42,11 @@ Admin ──(propone + aplica)──▶ Settings: { pausa, comisión }   ◀─�
   sola clave** (ver [Gobernanza](#gobernanza-hoy-y-próxima-etapa)). La comisión tiene un tope fijo en el script
   (`max_fee_bps`), así que ni el admin puede subirla por encima.
 - **Modelo de negocio:** 0,30 % (30 bps) al crear el stream, a la tesorería,
-  más un plan SaaS para empresas (panel, reportes, nómina multi-empleado).
+  con un **mínimo de 1 ADA** por pago (una salida de Cardano no puede llevar
+  menos). En pagos chicos el mínimo pesa más: en uno de 20 ADA la comisión es
+  1 ADA, un 5 % efectivo; en uno de 100 ADA, 1 %; recién desde ~334 ADA se
+  cobra el 0,30 %. La app muestra ese porcentaje efectivo antes de firmar. Más
+  un plan SaaS para empresas (panel, reportes, nómina multi-empleado).
 
 La especificación completa, con invariantes y límites conocidos, está en
 [`spec/caudal.md`](spec/caudal.md).
@@ -116,22 +120,26 @@ frases semilla en ninguna web:
    revisá → firmá. El trabajador recibe lo ganado hasta ese momento y el resto
    más el depósito vuelve a la empresa.
 6. **Verificar.** Cada paso tiene su transacción en
-   [Cardanoscan Preprod](https://preprod.cardanoscan.io/address/addr_test1wqn3nlszxgd9rz5r6k5wsc7pn9l0qpqkvpl57l53l472zkcr0sump).
+   [Cardanoscan Preprod](https://preprod.cardanoscan.io/address/addr_test1wql5n6a7rryrnu56qwca8yg7fxl4kawztec28ysm6se742sx2ghx7).
 
 Sin wallet: https://hackamarcos-frontend.vercel.app/?demo hace el mismo
 recorrido con billeteras demo, simulado en el navegador (sin blockchain).
 
-### Prueba real en Preprod (11-dic-2026)
+### Prueba real en Preprod (12-dic-2026)
 
-Un ciclo completo hecho con la CLI de este repo (`off-chain/`), empresa = billetera
-admin, trabajador = otra billetera de prueba. Cada link abre la transacción en
-el explorador:
+Un ciclo completo con el contrato que se entrega (con los arreglos R1–R4),
+hecho con la CLI de este repo (`off-chain/`): empresa = billetera admin,
+trabajador = otra billetera de prueba. Cada link abre la transacción en el
+explorador:
 
 | Paso | Qué pasó | Transacción |
 | --- | --- | --- |
-| Crear | La empresa abre un pago de 20 ADA por 15 minutos (+ comisión 1 ADA + depósito 3 ADA) | [`b234cae6…cbd469`](https://preprod.cardanoscan.io/transaction/b234cae6c33537aaf0ec2eba375b4f83be0b87a56484a205273dac86e4cbd469) |
-| Cobrar | El trabajador retira 2,533333 ADA devengados; el pago sigue con el resto | [`eaced59f…7fa06d`](https://preprod.cardanoscan.io/transaction/eaced59f0e596910b37d1f76355cc17a8de412368200f20fe0052f0f7a7fa06d) |
-| Cancelar | La empresa cancela: el trabajador recibe 3,377778 ADA más ganados, el resto y el depósito vuelven y el NFT del pago se quema | [`b1ed7c63…f8dc96`](https://preprod.cardanoscan.io/transaction/b1ed7c63e2cea730611b75d88628afe5cff084c6df5565257fb1c9f3a4f8dc96) |
+| Crear | La empresa abre un pago de 20 ADA por 15 minutos (+ comisión 1 ADA + depósito 3 ADA), firmado por ella | [`b0d2aa04…bb85ce`](https://preprod.cardanoscan.io/transaction/b0d2aa04105aa031623d5f760a84f96855d3b1a5917b1956610f3ab0b6bb85ce) |
+| Cobrar | El trabajador retira 2,377777 ADA devengados; el pago sigue con el resto | [`ee252186…0089a7`](https://preprod.cardanoscan.io/transaction/ee2521865b6f92a6378b5944405767406709c036d9d8cbcc576adbdedc0089a7) |
+| Cancelar | La empresa cancela: el trabajador recibe 3,2 ADA más ganados, el resto y el depósito vuelven y el NFT del pago se quema | [`3725531e…caf04c`](https://preprod.cardanoscan.io/transaction/3725531eb92504f943289c6b6006cce971bff3852cdaca406042502563caf04c) |
+
+El ciclo anterior (11-dic) se hizo con la versión previa del contrato, en la
+dirección `addr_test1wqn3nl…r0sump`, que ya no usa la app.
 
 Para repetirlo desde la terminal (con `MNEMONIC` en `off-chain/.env.local`):
 
@@ -273,15 +281,27 @@ claves) y tiene un botón «Reiniciar demo». `VITE_DEMO=1` lo fuerza en local.
 En el devnet local, la clave del admin la entrega el servidor de desarrollo de
 Vite desde `off-chain/.env.local` (solo loopback): nunca se pega en la página.
 
+Esta es la única tabla de la versión que se entrega. Coincide con
+[`deployments/preprod.json`](deployments/preprod.json) y con lo que muestra la
+web (portada y app leen la dirección y la comisión de la cadena):
+
 | Preprod | Valor |
 | --- | --- |
-| Stream script / policy id | `2719fe02321a518a83d5a8e863c1997ef00416607f4f7e91fd7ca15b` |
-| Stream address | [`addr_test1wqn3nlszxgd9rz5r6k5wsc7pn9l0qpqkvpl57l53l472zkcr0sump`](https://preprod.cardanoscan.io/address/addr_test1wqn3nlszxgd9rz5r6k5wsc7pn9l0qpqkvpl57l53l472zkcr0sump) |
-| Settings policy id | `aa191e8da85e479a80cc132f78ded52a6c593689e7354bfe755aa5e7` (time-lock de gobernanza: 24 h) |
+| Red | Cardano **Preprod** (testnet, `networkId` 0) |
+| Stream script / policy id | `3f49ebbe18c839f29a03b1d3911e49bf5b75c25e70a3921bd433eaaa` |
+| Stream address | [`addr_test1wql5n6a7rryrnu56qwca8yg7fxl4kawztec28ysm6se742sx2ghx7`](https://preprod.cardanoscan.io/address/addr_test1wql5n6a7rryrnu56qwca8yg7fxl4kawztec28ysm6se742sx2ghx7) |
+| Settings policy id | `aa191e8da85e479a80cc132f78ded52a6c593689e7354bfe755aa5e7` |
+| Settings address | `addr_test1wz4pj85d4p0y0x5qesfj77x7654xckfk38nn2jl7w4d2tece3pezk` |
+| Comisión | 0,30 % (30 bps) al crear, **mínimo 1 ADA**; tope fijo en el contrato: 1 % (`max_fee_bps` = 100) |
+| Depósito por pago | 3 ADA, vuelve a la empresa al cerrar |
+| Tesorería | `addr_test1qqmd8adhywn64pxp274l4s7fknp9ad2q9a3m90rzzcmavpfkwnue2mczylvd97kwu2tgxe3ajxy04kw7ytjaclslyjqsyqmv9e` |
+| Clave admin (Settings) | Una sola clave, `36d3f5b7…37d605`, con time-lock de 24 h. **No es una multifirma** |
 | Launch de Settings (tx) | [`09c9655f…3cd76`](https://preprod.cardanoscan.io/transaction/09c9655f885b879d40ada68663d2aed772d77677aee777f14055b475d9e3cd76) |
-| Stream de ejemplo (tx) | [`cf9a6bf7…9ce52`](https://preprod.cardanoscan.io/transaction/cf9a6bf793dfe54a912e5eed02f0d8d49f1d5252925a35cfa7ce030a3a89ce52) |
-| Stream de ejemplo de 30 días, siempre activo en la portada (tx) | [`790414b9…94a73`](https://preprod.cardanoscan.io/transaction/790414b9c682563eb37e41844fbc4fc228d4f0472252e1ed6b932420c8194a73) |
+| Pago de ejemplo de 30 días, siempre activo en la portada (tx) | [`02673730…be7ff3`](https://preprod.cardanoscan.io/transaction/02673730c79ded88b5f4564b52839cd7b5335614ed763fa48bd38a93a3be7ff3) |
 | App desplegada | https://hackamarcos-frontend.vercel.app |
+
+Settings no cambió: la versión corregida del contrato lee el mismo Settings y
+paga a la misma tesorería; solo cambió la dirección de los pagos.
 
 Los valores exactos quedan en `deployments/preprod.json` al correr
 `settings-init` en preprod.
