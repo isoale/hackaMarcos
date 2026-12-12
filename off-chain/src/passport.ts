@@ -190,7 +190,7 @@ export function buildPassport(input: {
   privateMode?: boolean;
 }): PassportPayload {
   const pkh = paymentKeyHashOf(input.workerAddress);
-  if (!pkh) throw new Error("The worker address has no payment key");
+  if (!pkh) throw new Error("La dirección del trabajador no es una billetera normal (sin clave de pago).");
   const { streams, sources } = incomeStreams(input.events, pkh, input.snapshotAt);
   return {
     type: PASSPORT_TYPE,
