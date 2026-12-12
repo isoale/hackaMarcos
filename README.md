@@ -344,6 +344,20 @@ nosotros: `frontend/` es la app web publicada (importa la librería de
 CI. Ninguna carpeta extra contiene contratos: el único validador es
 `on-chain/validators/caudal.ak`.
 
+## Cómo trabajamos: dos líneas, una entrega
+
+El equipo exploró dos versiones en paralelo desde el mismo punto de partida
+(`cardano-init`, commit `682978b`), y las dos quedan en este repositorio con su
+historial real:
+
+| Rama | Qué es |
+| --- | --- |
+| **`main`** | **La entrega oficial y la única que se evalúa.** Contrato `caudal.ak`, comisión 0,30 % (mínimo 1 ADA), despliegue en Preprod y app publicada. Incluye lo mejor de la otra línea, unificado. |
+| `marcos/caudal-app` | El historial completo de [caudal-app](https://github.com/marcoszinga94/caudal-app), la versión de [Marcos Zinga](https://github.com/marcoszinga94), tal cual. Queda como registro; no se mergea a `main` y no se usa. |
+
+Después de revisar las dos con auditorías internas elegimos `main` como base
+y trajimos de caudal-app lo que sumaba sin cambiar el contrato.
+
 **Créditos.** El pasaporte de ingresos, la importación del equipo pegando desde
 Excel con su resumen y la estructura de los tests de navegador vienen de
 [caudal-app](https://github.com/marcoszinga94/caudal-app), de
